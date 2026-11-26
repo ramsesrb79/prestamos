@@ -2087,7 +2087,7 @@
         const x0 = ent.x;
         notaInp.value = ent.n;
         if (tipo !== 'transferencia' && x0.categoriaId && cat(x0.categoriaId)) pintar(x0.categoriaId);
-        if (CM.some((c) => c.id === x0.cuentaId)) $('#m-cuenta', b).value = x0.cuentaId;
+        // La cuenta no se copia: el mismo cargo puede ir en cuentas distintas; se queda la que ya elegiste
         if (tipo === 'transferencia' && CM.some((c) => c.id === x0.cuentaDestinoId)) $('#m-dest', b).value = x0.cuentaDestinoId;
         sug.hidden = true;
         const monto = $('#m-monto', b);
