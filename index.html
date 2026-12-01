@@ -231,6 +231,11 @@
   .chk span { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--label-3); display: grid; place-items: center; color: transparent; transition: background .15s, border-color .15s; }
   .chk svg { width: 14px; height: 14px; }
   .chk.on span { background: var(--c-green); border-color: var(--c-green); color: #fff; }
+  .chk.cand svg { width: 13px; height: 13px; }
+  .lock-box { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--c-green) 13%, transparent); font-size: 14px; line-height: 1.4; }
+  .lock-box svg { width: 18px; height: 18px; flex: none; color: var(--c-green); margin-top: 1px; }
+  .frow input:disabled, .frow select:disabled, .monto input:disabled { opacity: .5; -webkit-text-fill-color: currentColor; }
+  .seg button:disabled { opacity: .45; }
   .frow input.switch { flex: none; width: 51px; height: 31px; padding: 0; border-radius: 99px; background: var(--fill-2); position: relative; cursor: pointer; appearance: none; -webkit-appearance: none; transition: background .2s; }
   .frow input.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.15), 0 1px 1px rgba(0,0,0,.08); transition: transform .2s; }
   .frow input.switch:checked { background: var(--c-green); }
@@ -336,6 +341,11 @@
   .rep .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .rep .neg { color: #c0362c; }
   .rep .pos { color: #1a7f37; }
+  .rep .warn { color: #b25c00; }
+  .rep .muted { color: #6b6b70; font-weight: 500; }
+  .rep .rep-conc { margin: -2px 0 6px; font-size: 12px; font-weight: 600; color: #6b6b70; }
+  .rep .rep-conc.ok { color: #1a7f37; }
+  .rep .rep-conc.parcial { color: #b25c00; }
   .rep tr.op td { color: #6b6b70; }
   .rep tr.sumrow td { font-weight: 700; border-top: 1.5px solid #1c1c1e; border-bottom: none; color: #000; }
   @media print {
@@ -714,8 +724,18 @@
     const catIds = new Set(out.categorias.map((c) => c.id));
     out.movimientos = (Array.isArray(s.movimientos) ? s.movimientos : []).filter((m) => m && m.id && ids.has(m.cuentaId)).map((m) => {
       const tipo = ['gasto', 'ingreso', 'transferencia', 'devolucion'].includes(m.tipo) ? m.tipo : 'gasto';
-      return { id: String(m.id), tipo, monto: Math.abs(num(m.monto)), cuentaId: m.cuentaId, cuentaDestinoId: tipo === 'transferencia' && ids.has(m.cuentaDestinoId) ? m.cuentaDestinoId : null, categoriaId: tipo === 'transferencia' || !catIds.has(m.categoriaId) ? null : m.categoriaId, partes: tipo === 'transferencia' ? null : limpiarPartes(m.partes, Math.abs(num(m.monto)), catIds), fecha: /^\d{4}-\d{2}-\d{2}$/.test(m.fecha || '') ? m.fecha : hoyISO(), nota: m.ajuste && m.nota === 'Ajuste de cuadre' ? 'Ajuste de conciliación' : String(m.nota || ''), posteado: !!m.posteado, recurrenteId: m.recurrenteId ? String(m.recurrenteId) : null, autopagoDe: m.autopagoDe ? String(m.autopagoDe) : null, conciliado: !!m.conciliado, conciliadoEl: m.conciliado && /^\d{4}-\d{2}-\d{2}$/.test(m.conciliadoEl || '') ? m.conciliadoEl : null, ajuste: !!m.ajuste, creado: m.creado || new Date().toISOString() };
+      return { id: String(m.id), tipo, monto: Math.abs(num(m.monto)), cuentaId: m.cuentaId, cuentaDestinoId: tipo === 'transferencia' && ids.has(m.cuentaDestinoId) ? m.cuentaDestinoId : null, categoriaId: tipo === 'transferencia' || !catIds.has(m.categoriaId) ? null : m.categoriaId, partes: tipo === 'transferencia' ? null : limpiarPartes(m.partes, Math.abs(num(m.monto)), catIds), fecha: /^\d{4}-\d{2}-\d{2}$/.test(m.fecha || '') ? m.fecha : hoyISO(), nota: m.ajuste && m.nota === 'Ajuste de cuadre' ? 'Ajuste de conciliación' : String(m.nota || ''), posteado: !!m.posteado, recurrenteId: m.recurrenteId ? String(m.recurrenteId) : null, autopagoDe: m.autopagoDe ? String(m.autopagoDe) : null, conciliado: !!m.conciliado, conciliadoEl: m.conciliado && /^\d{4}-\d{2}-\d{2}$/.test(m.conciliadoEl || '') ? m.conciliadoEl : null, conciliadoDest: tipo === 'transferencia' && !!m.conciliadoDest, conciliadoDestEl: tipo === 'transferencia' && m.conciliadoDest && /^\d{4}-\d{2}-\d{2}$/.test(m.conciliadoDestEl || '') ? m.conciliadoDestEl : null, ajuste: !!m.ajuste, creado: m.creado || new Date().toISOString() };
     }).filter((m) => m.tipo !== 'transferencia' || m.cuentaDestinoId);
+    // En las transferencias cada cuenta se concilia por separado. Datos de antes: si la fecha de la conciliación es solo de la cuenta destino, la marca era de ella
+    {
+      const fs = new Map(out.cuentas.map((c) => [c.id, new Set((c.conciliaciones || []).map((k) => k.f))]));
+      const tiene = (id, f) => (fs.get(id) || new Set()).has(f);
+      out.movimientos.forEach((m) => {
+        if (m.tipo === 'transferencia' && m.conciliado && m.conciliadoEl && !m.conciliadoDest && !tiene(m.cuentaId, m.conciliadoEl) && tiene(m.cuentaDestinoId, m.conciliadoEl)) {
+          m.conciliadoDest = true; m.conciliadoDestEl = m.conciliadoEl; m.conciliado = false; m.conciliadoEl = null;
+        }
+      });
+    }
     out.metas = (Array.isArray(s.metas) ? s.metas : []).filter((m) => m && m.id).map((m) => ({ id: String(m.id), nombre: String(m.nombre || 'Meta'), objetivo: Math.max(0, num(m.objetivo)), ahorrado: Math.max(0, num(m.ahorrado)), fecha: /^\d{4}-\d{2}-\d{2}$/.test(m.fecha || '') ? m.fecha : '', color: PALETA.includes(m.color) ? m.color : 'green' }));
     out.prestamos = (Array.isArray(s.prestamos) ? s.prestamos : []).map(normalizarPrestamo);
     const fISO = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
@@ -1353,7 +1373,7 @@
     }
     if (opt.run != null) amt += `<small class="${opt.run < -0.005 ? 'neg' : ''}">${money(opt.run)}</small>`;
     amt += '</span>';
-    const chk = `<button class="chk ${x.posteado ? 'on' : ''}" type="button" data-act="postear" data-id="${x.id}" aria-pressed="${x.posteado ? 'true' : 'false'}" aria-label="${x.posteado ? 'Posteado en el banco. Toca para marcar pendiente' : 'Pendiente en el banco. Toca para marcar posteado'}"><span>${IC.check}</span></button>`;
+    const chk = bloqueado(x) ? `<button class="chk on cand" type="button" data-act="postear" data-id="${x.id}" aria-label="Conciliado con el estado de cuenta, bloqueado"><span>${IC.candado}</span></button>` : `<button class="chk ${x.posteado ? 'on' : ''}" type="button" data-act="postear" data-id="${x.id}" aria-pressed="${x.posteado ? 'true' : 'false'}" aria-label="${x.posteado ? 'Posteado en el banco. Toca para marcar pendiente' : 'Pendiente en el banco. Toca para marcar posteado'}"><span>${IC.check}</span></button>`;
     return `<div class="row mrow ${x.posteado ? '' : 'pend'}">${chk}<button class="row-main" type="button" data-act="editar-mov" data-id="${x.id}">${icono}<span class="rt"><span class="t1">${esc(titulo)}</span><span class="t2">${esc(sub)}</span></span>${amt}</button></div>`;
   }
   const ordenMov = (a, b) => (b.fecha.localeCompare(a.fecha) || b.creado.localeCompare(a.creado));
@@ -1777,7 +1797,13 @@
   }
   // ----- Conciliación bancaria: comparar una cuenta con su estado de cuenta -----
   const movsDeCuenta = (c) => S.movimientos.filter((x) => x.cuentaId === c.id || x.cuentaDestinoId === c.id);
-  const saldoConciliado = (c) => c.saldoInicial + suma(movsDeCuenta(c).filter((x) => x.conciliado).map((x) => efecto(x, c.id)));
+  // Conciliación por cuenta (en una transferencia, la cuenta destino lleva su propia marca)
+  const esDestino = (x, cid) => x.tipo === 'transferencia' && x.cuentaDestinoId === cid && x.cuentaId !== cid;
+  const concDe = (x, cid) => (esDestino(x, cid) ? !!x.conciliadoDest : !!x.conciliado);
+  const concElDe = (x, cid) => (esDestino(x, cid) ? x.conciliadoDestEl : x.conciliadoEl);
+  const ponerConc = (x, cid, f) => { if (esDestino(x, cid)) { x.conciliadoDest = !!f; x.conciliadoDestEl = f || null; } else { x.conciliado = !!f; x.conciliadoEl = f || null; } };
+  const bloqueado = (x) => !!(x && (x.conciliado || x.conciliadoDest));
+  const saldoConciliado = (c) => c.saldoInicial + suma(movsDeCuenta(c).filter((x) => concDe(x, c.id)).map((x) => efecto(x, c.id)));
   function cierreSugerido(c) {
     const hoy = hoyISO();
     if (c.tipo === 'tarjeta' && c.diaCorte) return diaEnOAntes(c.diaCorte, hoy);
@@ -1822,17 +1848,17 @@
         ${c.conciliacion ? `<button class="btn block tinted" type="button" id="cq-deshacer">Deshacer la conciliación del ${fCorta(c.conciliacion.f)}</button>` : ''}
       </div></form>`);
       if (c.conciliacion) $('#cq-deshacer', b).addEventListener('click', async () => {
-        const f = c.conciliacion.f, etiquetados = movsDeCuenta(c).some((x) => x.conciliadoEl === f);
+        const f = c.conciliacion.f, etiquetados = movsDeCuenta(c).some((x) => concElDe(x, c.id) === f);
         if (!(await confirmar('¿Deshacer la conciliación?', `Los movimientos que conciliaste al ${fCorta(f)} vuelven a quedar sin conciliar${etiquetados ? '' : ' (en esta cuenta se quitan todas las conciliaciones, porque se hicieron con la versión anterior)'}. Si hubo un ajuste de conciliación, se elimina. El saldo de la cuenta no cambia por esto.`, 'Deshacer', true))) return;
         if (etiquetados) {
           S.movimientos = S.movimientos.filter((x) => !(x.ajuste && x.conciliadoEl === f && x.cuentaId === c.id));
-          movsDeCuenta(c).forEach((x) => { if (x.conciliadoEl === f) { x.conciliado = false; x.conciliadoEl = null; } });
+          movsDeCuenta(c).forEach((x) => { if (concElDe(x, c.id) === f) ponerConc(x, c.id, null); });
           c.conciliaciones = (c.conciliaciones || []).filter((k) => k.f !== f);
           const ult = c.conciliaciones[c.conciliaciones.length - 1];
           c.conciliacion = ult ? { f: ult.f, v: ult.v } : null;
         } else {
           S.movimientos = S.movimientos.filter((x) => !(x.ajuste && x.conciliado && x.cuentaId === c.id));
-          movsDeCuenta(c).forEach((x) => { x.conciliado = false; x.conciliadoEl = null; });
+          movsDeCuenta(c).forEach((x) => ponerConc(x, c.id, null));
           c.conciliacion = null; c.conciliaciones = [];
         }
         c.concBorrador = null;
@@ -1862,8 +1888,8 @@
     // ----- Paso 2: marcar los movimientos que aparecen en el estado de cuenta -----
     const usaPosteo = movsDeCuenta(c).some((x) => x.posteado);
     const orden = (a, b2) => a.fecha.localeCompare(b2.fecha) || a.creado.localeCompare(b2.creado);
-    const periodo = movsDeCuenta(c).filter((x) => !x.conciliado && x.fecha >= bor.desde && x.fecha <= bor.f).sort(orden);
-    const antes = movsDeCuenta(c).filter((x) => !x.conciliado && x.fecha < bor.desde).sort(orden);
+    const periodo = movsDeCuenta(c).filter((x) => !concDe(x, c.id) && x.fecha >= bor.desde && x.fecha <= bor.f).sort(orden);
+    const antes = movsDeCuenta(c).filter((x) => !concDe(x, c.id) && x.fecha < bor.desde).sort(orden);
     const todos = [...antes, ...periodo];
     const enPeriodo = new Set(periodo.map((x) => x.id));
     const marcado = (x) => (x.id in bor.marcados ? bor.marcados[x.id] : (enPeriodo.has(x.id) ? (usaPosteo ? x.posteado : true) : false));
@@ -1927,8 +1953,8 @@
       const primera = !c.conciliacion;
       const pendientes = periodo.filter((x) => !marcado(x)); // del periodo pero todavía no en el banco
       const hasta = bor.f, final = bor.v;
-      todos.filter(marcado).forEach((x) => { x.conciliado = true; x.conciliadoEl = hasta; x.posteado = true; });
-      if (primera) antes.filter((x) => !marcado(x)).forEach((x) => { x.conciliado = true; x.conciliadoEl = hasta; }); // ya venían en el saldo inicial
+      todos.filter(marcado).forEach((x) => { ponerConc(x, c.id, hasta); x.posteado = true; });
+      if (primera) antes.filter((x) => !marcado(x)).forEach((x) => ponerConc(x, c.id, hasta)); // ya venían en el saldo inicial
       if (ajusteMov) { ajusteMov.conciliadoEl = hasta; S.movimientos.push(ajusteMov); }
       c.conciliaciones = [...(c.conciliaciones || []).filter((k) => k.f !== hasta), { f: hasta, v: final, desde: bor.desde }];
       c.conciliacion = { f: hasta, v: final };
@@ -1957,10 +1983,11 @@
     const k = (c.conciliaciones || []).find((x) => x.f === f); if (!k) return;
     const esT = c.tipo === 'tarjeta', ver = (v) => (esT ? (v <= 0.005 ? moneyAbs(v) : money(v) + ' a favor') : money(v));
     const lst = c.conciliaciones, i = lst.indexOf(k), ant = i > 0 ? lst[i - 1] : null, ultima = i === lst.length - 1;
-    const movs = movsDeCuenta(c).filter((x) => x.conciliado && x.conciliadoEl === f);
+    const movs = movsDeCuenta(c).filter((x) => concDe(x, c.id) && concElDe(x, c.id) === f);
     abrirSheet(`${cabeza('Conciliado', false)}<div style="display:grid; gap:14px">
-      <p style="margin:0; font-size:17px"><span class="pos" style="font-weight:700">✓ Conciliado</span> · ${esc(c.nombre)}</p>
+      <p style="margin:0; font-size:17px; display:flex; align-items:center; gap:6px"><span class="pos" style="font-weight:700; display:inline-flex; align-items:center; gap:4px">${IC.candado.replace('<svg', '<svg style="width:18px;height:18px"')}Conciliado</span> · ${esc(c.nombre)}</p>
       <dl class="kv"><div><dt>Periodo</dt><dd>${k.desde ? fechaTxt(parseISO(k.desde)) + ' – ' : 'Al '}${fechaTxt(parseISO(k.f))}</dd></div>${ant ? `<div><dt>${esT ? 'Saldo anterior' : 'Saldo inicial'}</dt><dd>${ver(ant.v)}</dd></div>` : ''}<div><dt>${esT ? 'Saldo nuevo' : 'Saldo final'}</dt><dd>${ver(k.v)}</dd></div>${movs.length ? `<div><dt>Movimientos conciliados</dt><dd>${movs.length}</dd></div>` : ''}</dl>
+      <p class="note" style="margin:0">Periodo cerrado con candado: los movimientos conciliados ya no se pueden borrar ni cambiar de cantidad, fecha o cuenta, y no se pueden agregar movimientos con fecha hasta el ${fechaTxt(parseISO(c.conciliacion ? c.conciliacion.f : k.f))}. Sí puedes cambiar la descripción y la categoría.</p>
       ${ultima ? `<button class="btn block tinted" type="button" data-act="cuadre" data-id="${c.id}">Conciliar el siguiente estado de cuenta</button>` : ''}
       ${ultima ? '<p class="note" style="margin:0">Si necesitas corregirla, entra a «Conciliar el siguiente estado de cuenta» y toca «Deshacer la conciliación».</p>' : '<p class="note" style="margin:0">Para cambiar esta conciliación primero hay que deshacer las que vienen después.</p>'}
     </div>`);
@@ -1989,9 +2016,9 @@
     }
     const concMes = (c.conciliaciones || []).find((k) => k.f.slice(0, 7) === mesMov);
     btns += concMes
-      ? `<button class="btn small" type="button" data-act="conciliado-ver" data-id="${c.id}" data-f="${concMes.f}" style="background:var(--c-green); color:#fff">${IC.check.replace('<svg', '<svg style="width:16px;height:16px"')}Conciliado</button>`
+      ? `<button class="btn small" type="button" data-act="conciliado-ver" data-id="${c.id}" data-f="${concMes.f}" style="background:var(--c-green); color:#fff">${IC.candado.replace('<svg', '<svg style="width:16px;height:16px"')}Conciliado</button>`
       : `<button class="btn small tinted" type="button" data-act="cuadre" data-id="${c.id}">${IC.check.replace('<svg', '<svg style="width:16px;height:16px"')}${c.concBorrador ? 'Continuar conciliación' : 'Conciliar'}</button>`;
-    if (c.conciliacion) sub += `<p class="sub" style="margin:0"><span class="pos">✓</span> Conciliada al ${fCorta(c.conciliacion.f)}</p>`;
+    if (c.conciliacion) sub += `<p class="sub" style="margin:0; display:flex; align-items:center; gap:5px"><span class="pos" style="display:inline-flex">${IC.candado.replace('<svg', '<svg style="width:15px;height:15px"')}</span>Conciliada hasta el ${fechaTxt(parseISO(c.conciliacion.f))}</p>`;
     html += `<section class="hero">${big}${sub}<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px">${btns}</div></section>`;
     html += mnav('mes-mov', mesMov);
     html += `<div class="filters"><select id="f-estado" aria-label="Filtrar por estado en el banco"><option value="">Posteados y pendientes</option><option value="pend" ${filtro.estado === 'pend' ? 'selected' : ''}>Solo pendientes</option><option value="post" ${filtro.estado === 'post' ? 'selected' : ''}>Solo posteados</option></select><input id="f-q" type="search" placeholder="Buscar" value="${esc(filtro.q)}" autocomplete="off"></div><div id="mov-lista" style="display:grid; gap:14px"></div>`;
@@ -2169,6 +2196,7 @@
     let cuentaIni = x ? x.cuentaId : (preset.desde && cuenta(preset.desde) ? preset.desde : (filtro.cuenta && cuenta(filtro.cuenta) ? filtro.cuenta : noTarj.id));
     if (!x && preset.hacia && cuentaIni === preset.hacia) cuentaIni = (CM.find((c) => c.id !== preset.hacia && c.tipo !== 'tarjeta') || CM.find((c) => c.id !== preset.hacia) || noTarj).id;
     const destIni = x && x.cuentaDestinoId ? x.cuentaDestinoId : (preset.hacia && cuenta(preset.hacia) ? preset.hacia : (CM.find((c) => c.id !== cuentaIni && c.tipo === 'tarjeta') || CM.find((c) => c.id !== cuentaIni) || CM[0]).id);
+    const lock = bloqueado(x) ? [x.conciliado ? [x.cuentaId, x.conciliadoEl] : null, x.conciliadoDest ? [x.cuentaDestinoId, x.conciliadoDestEl] : null].filter((p) => p && cuenta(p[0])).map(([cid, f]) => esc(cuenta(cid).nombre) + (f ? ' al ' + fechaTxt(parseISO(f)) : '')).join(' y ') || 'tu banco' : '';
     const notaIni = x ? x.nota : (preset.hacia && cuenta(preset.hacia) && cuenta(preset.hacia).tipo === 'tarjeta' ? 'Pago de ' + cuenta(preset.hacia).nombre : '');
     const b = abrirSheet(`<form id="form-mov" novalidate>${cabeza(x ? 'Editar movimiento' : 'Nuevo movimiento')}
       <div style="display:grid; gap:18px">
@@ -2188,8 +2216,8 @@
       ${x && x.recurrenteId && S.recurrentes.some((r) => r.id === x.recurrenteId) ? `<button class="btn block tinted" type="button" data-act="editar-rec" data-id="${x.recurrenteId}">Parte de un movimiento programado · Editar</button>` : ''}
       <p class="note" id="m-hint" style="margin-top:-8px"></p>
       <p class="form-error" id="m-error" role="alert"></p>
-      ${x && x.conciliado ? '<p class="note" style="margin:0"><span class="pos">✓</span> Este movimiento ya está conciliado con tu estado de cuenta. Si cambias la cantidad, la fecha o la cuenta, o lo eliminas, esa conciliación deja de coincidir.</p>' : ''}
-      ${x ? '<button class="btn block destructive" type="button" id="m-borrar">Eliminar movimiento</button>' : ''}
+      ${lock ? `<p class="lock-box">${IC.candado}<span><b>Conciliado</b> con el estado de cuenta de ${lock}. La cantidad, la fecha y la cuenta ya no se pueden cambiar, y no se puede eliminar. Sí puedes cambiar la descripción y la categoría. Para cambiar lo demás, deshaz esa conciliación.</span></p>` : ''}
+      ${x && !lock ? '<button class="btn block destructive" type="button" id="m-borrar">Eliminar movimiento</button>' : ''}
       </div></form>`);
     const pintar = (forzar) => {
       b.querySelectorAll('.seg button').forEach((bt) => bt.classList.toggle('on', bt.dataset.tipo === tipo));
@@ -2207,6 +2235,7 @@
     };
     pintar();
     b.querySelectorAll('.seg button').forEach((bt) => bt.addEventListener('click', () => { tipo = bt.dataset.tipo; pintar(); pintarDiv(); }));
+    if (lock) { b.querySelectorAll('.seg button').forEach((bt) => { bt.disabled = true; }); ['#m-monto', '#m-cuenta', '#m-dest', '#m-fecha', '#m-post'].forEach((q) => { const e0 = $(q, b); if (e0) { e0.disabled = true; e0.removeAttribute('autofocus'); } }); }
     conCatNueva(b, '#m-cat', () => tipo, pintar);
     // ----- Dividir en varias categorías -----
     let div = x && x.partes ? x.partes.map((p) => ({ ...p })) : null;
@@ -2310,10 +2339,17 @@
           else partes = unidas;
         }
       }
+      if (!err && !lock) {
+        // Candado: no se agregan ni se mueven movimientos a un periodo que ya está conciliado
+        const choca = [cId, tipo === 'transferencia' ? dId : null].filter(Boolean).map(cuenta).find((k) => k && k.conciliacion && fecha <= k.conciliacion.f && !(x && x.fecha === fecha && (x.cuentaId === k.id || x.cuentaDestinoId === k.id)));
+        if (choca) err = `${choca.nombre} ya está conciliada hasta el ${fechaTxt(parseISO(choca.conciliacion.f))} y ese periodo tiene candado. Usa una fecha posterior o deshaz esa conciliación.`;
+      }
       if (err) { $('#m-error', b).textContent = err; return; }
       const nuevo = { id: x ? x.id : nuevoId('m'), tipo, monto: Math.round(monto * 100) / 100, cuentaId: cId, cuentaDestinoId: tipo === 'transferencia' ? dId : null, categoriaId: tipo === 'transferencia' ? null : ($('#m-cat', b).value || null), fecha, nota: $('#m-nota', b).value.trim(), posteado: $('#m-post', b).checked, recurrenteId: x ? x.recurrenteId || null : null, creado: x ? x.creado : new Date().toISOString(), partes };
       if (partes) nuevo.categoriaId = partes[0].categoriaId;
       else if (div && tipo !== 'transferencia') nuevo.categoriaId = $('#m-cat', b).value || null;
+      if (x) ['conciliado', 'conciliadoEl', 'conciliadoDest', 'conciliadoDestEl', 'ajuste', 'autopagoDe'].forEach((k) => { if (x[k] != null) nuevo[k] = x[k]; }); // conservar la conciliación al editar
+      if (lock) Object.assign(nuevo, { tipo: x.tipo, monto: x.monto, cuentaId: x.cuentaId, cuentaDestinoId: x.cuentaDestinoId, fecha: x.fecha, posteado: x.posteado });
       const rep = !x && $('#m-rep', b) ? $('#m-rep', b).value : '';
       if (rep) { const r = { id: nuevoId('r'), tipo, monto: nuevo.monto, cuentaId: cId, cuentaDestinoId: nuevo.cuentaDestinoId, categoriaId: nuevo.categoriaId, nota: nuevo.nota, frecuencia: rep, inicio: fecha, fin: '', hasta: fecha, modo: 'auto' }; S.recurrentes.push(r); nuevo.recurrenteId = r.id; }
       if (x) S.movimientos[S.movimientos.indexOf(x)] = nuevo; else S.movimientos.push(nuevo);
@@ -2322,7 +2358,7 @@
       if ((vista === 'movimientos' || (vista === 'cuentas' && cuentaAbierta)) && fecha.slice(0, 7) !== mesMov && !x) mesMov = fecha.slice(0, 7);
       render();
     });
-    if (x) $('#m-borrar', b).addEventListener('click', async () => {
+    if (x && !lock) $('#m-borrar', b).addEventListener('click', async () => {
       if (!(await confirmar('¿Eliminar movimiento?', 'Se quita de tus cuentas y de tu presupuesto.'))) return;
       S.movimientos = S.movimientos.filter((m) => m.id !== x.id); guardar(); cerrarSheet(); toast('Movimiento eliminado'); render();
     });
@@ -2447,12 +2483,13 @@
     const actual = c ? sal[c.id] : 0;
     const efecto = c ? actual - c.saldoInicial : 0;
     const esRet = c && c.tipo === 'retiro';
+    const saldoLock = !!(c && !esRet && c.conciliacion); // candado: el saldo de una cuenta conciliada no se cambia a mano
     const b = abrirSheet(`<form id="form-cta" novalidate>${cabeza(c ? (esRet ? 'Actualizar saldo' : 'Editar cuenta') : 'Nueva cuenta')}<div style="display:grid; gap:18px">
       ${c && c.autopago && c.autopago.pendiente ? `<p class="warn-box" style="margin:0">Para registrar el pago automático del ${fCorta(c.autopago.pendiente.venc)}, escribe abajo en «Saldo del último corte» el <b>statement balance</b> del corte del ${fCorta(c.autopago.pendiente.corte)} y toca Guardar.</p>` : ''}
       <div class="group">
         <div class="frow"><label for="a-nombre">Nombre</label><input id="a-nombre" type="text" placeholder="Ej. Chase cheques" value="${c ? esc(c.nombre) : ''}" autocomplete="off" ${esRet ? '' : 'autofocus'}></div>
         <div class="frow"><label for="a-tipo">Tipo</label><select id="a-tipo">${Object.entries(TIPOS_CUENTA).map(([k, t]) => `<option value="${k}" ${(c ? c.tipo : 'cheques') === k ? 'selected' : ''}>${t.n}</option>`).join('')}</select></div>
-        <div class="frow"><label for="a-saldo" id="l-saldo">Saldo actual</label><input id="a-saldo" class="money signed" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" ${esRet ? 'autofocus' : ''}></div>
+        <div class="frow"><label for="a-saldo" id="l-saldo">Saldo actual</label><input id="a-saldo" class="money signed" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" ${esRet ? 'autofocus' : ''} ${saldoLock ? 'disabled' : ''}></div>
         <div class="frow" id="row-corte"><label for="a-corte">Día de corte</label><select id="a-corte">${[0, ...Array.from({ length: 31 }, (_, i) => i + 1)].map((d) => `<option value="${d}" ${(c ? c['diaCorte'] : 0) === d ? 'selected' : ''}>${d ? 'Día ' + d : 'Sin definir'}</option>`).join('')}</select></div>
         <div class="frow" id="row-pago"><label for="a-pago">Día de pago</label><select id="a-pago">${[0, ...Array.from({ length: 31 }, (_, i) => i + 1)].map((d) => `<option value="${d}" ${(c ? c['diaPago'] : 0) === d ? 'selected' : ''}>${d ? 'Día ' + d : 'Sin definir'}</option>`).join('')}</select></div>
         <div class="frow" id="row-scorte"><label for="a-scorte">Saldo del último corte</label><input id="a-scorte" class="money" type="text" inputmode="numeric" placeholder="Calcular" autocomplete="off" value="${c && c.saldoCorte && c.diaCorte && c.saldoCorte.f === diaEnOAntes(c.diaCorte, hoyISO()) ? fmtNum(c.saldoCorte.v) : ''}"></div>
@@ -2461,6 +2498,7 @@
         <div class="frow" id="row-min"><label for="a-min">Pago mínimo</label><input id="a-min" class="money" type="text" inputmode="numeric" placeholder="Automático" autocomplete="off" value="${c && c.pagoMinimo ? fmtNum(c.pagoMinimo) : ''}"></div>
         <div class="frow" id="row-auto"><label for="a-auto">Pago automático</label><select id="a-auto"><option value="">No</option>${S.cuentas.filter((x) => x.tipo !== 'tarjeta' && x.tipo !== 'retiro').map((x) => `<option value="${x.id}" ${c && c.autopago && c.autopago.cuentaId === x.id ? 'selected' : ''}>Desde ${esc(x.nombre)}</option>`).join('')}</select></div>
       </div>
+      ${saldoLock ? `<p class="lock-box">${IC.candado}<span>El saldo tiene candado porque la cuenta está conciliada hasta el ${fechaTxt(parseISO(c.conciliacion.f))}. Se corrige al conciliar el siguiente estado de cuenta.</span></p>` : ''}
       <p class="note" id="a-hint"></p>
       <p class="form-error" id="a-error" role="alert"></p>
       ${esRet && c.historial.length ? `<div style="display:grid; gap:8px"><p class="eyebrow" style="padding:0 16px">Últimas actualizaciones</p><div class="group">${c.historial.slice(-6).reverse().map((h, i, arr) => { const prev = arr[i + 1]; const d = prev ? h.v - prev.v : 0; return `<div class="row plain" style="cursor:default; min-height:48px"><span class="rt"><span class="t1">${esc(cap(fechaTxt(parseISO(h.f), { day: 'numeric', month: 'long', year: 'numeric' })))}</span></span><span class="amt">${money(h.v)}${prev && Math.abs(d) > 0.005 ? `<small class="${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '+' : '−'}${moneyAbs(d)}</small>` : ''}</span></div>`; }).join('')}</div></div>` : ''}
@@ -2495,7 +2533,7 @@
       if (tipo === 'retiro' && (!hist.length || Math.abs(hist[hist.length - 1].v - deseado) > 0.004)) {
         if (hist.length && hist[hist.length - 1].f === hoyISO()) hist[hist.length - 1].v = deseado; else hist.push({ f: hoyISO(), v: deseado });
       }
-      if (c) { Object.assign(c, { nombre, tipo, limite: lim, diaPago, diaCorte, saldoCorte, autopago, tasaTarjeta: tipo === 'tarjeta' ? Math.max(0, parseMonto($('#a-tasa', b).value) || 0) : 0, pagoMinimo: tipo === 'tarjeta' ? Math.max(0, parseMonto($('#a-min', b).value) || 0) : 0, saldoInicial: deseado - efecto, historial: hist.slice(-60) }); }
+      if (c) { Object.assign(c, { nombre, tipo, limite: lim, diaPago, diaCorte, saldoCorte, autopago, tasaTarjeta: tipo === 'tarjeta' ? Math.max(0, parseMonto($('#a-tasa', b).value) || 0) : 0, pagoMinimo: tipo === 'tarjeta' ? Math.max(0, parseMonto($('#a-min', b).value) || 0) : 0, saldoInicial: saldoLock ? c.saldoInicial : deseado - efecto, historial: hist.slice(-60) }); }
       else S.cuentas.push({ id: nuevoId('a'), nombre, tipo, saldoInicial: deseado, limite: lim, diaPago, diaCorte, saldoCorte, autopago, tasaTarjeta: tipo === 'tarjeta' ? Math.max(0, parseMonto($('#a-tasa', b).value) || 0) : 0, pagoMinimo: tipo === 'tarjeta' ? Math.max(0, parseMonto($('#a-min', b).value) || 0) : 0, creado: new Date().toISOString(), historial: hist });
       guardar(); cerrarSheet(); toast(c ? (tipo === 'retiro' ? 'Saldo actualizado' : 'Cuenta actualizada') : 'Cuenta agregada'); procesarRecurrentes(); render();
     });
@@ -2666,23 +2704,37 @@
       }
       const apertura = saldoAl(c, antes);
       const lista = S.movimientos.filter((x) => (x.cuentaId === c.id || x.cuentaDestinoId === c.id) && x.fecha >= ini && x.fecha <= fin).sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.creado || '').localeCompare(b.creado || ''));
-      let run = apertura; const movs = lista.map((x) => { const e = efecto(x, c.id); run += e; const ca = cat(x.categoriaId); return { fecha: x.fecha, desc: descReporte(x, c.id), cat: x.tipo === 'transferencia' ? 'Transferencia' : x.partes ? 'Dividido: ' + nombrePartes(x) : (ca ? ca.nombre : ''), monto: e, saldo: run }; });
-      return { c, apertura, cierre: run, movs };
+      let run = apertura; const movs = lista.map((x) => { const e = efecto(x, c.id); run += e; const ca = cat(x.categoriaId); return { fecha: x.fecha, desc: descReporte(x, c.id), cat: x.tipo === 'transferencia' ? 'Transferencia' : x.partes ? 'Dividido: ' + nombrePartes(x) : (ca ? ca.nombre : ''), monto: e, saldo: run, conc: concDe(x, c.id) }; });
+      // Estado de la conciliación bancaria de la cuenta en este periodo
+      const concs = c.conciliaciones || [], ult = concs.length ? concs[concs.length - 1] : null, nc = movs.filter((m) => m.conc).length;
+      const cuenta$ = movs.length ? ` · ${nc} de ${movs.length} movimientos conciliados` : '';
+      const conc = ult
+        ? (ult.f >= fin ? { e: 'ok', corto: 'Conciliada hasta el ' + fRep(ult.f), t: 'Conciliada hasta el ' + fRep(ult.f) + ' · periodo cerrado con candado' + cuenta$ }
+          : ult.f >= ini ? { e: 'parcial', corto: 'Conciliada hasta el ' + fRep(ult.f), t: 'Conciliada hasta el ' + fRep(ult.f) + ' · lo posterior aún sin conciliar' + cuenta$ }
+          : { e: 'no', corto: 'Sin conciliar', t: 'Sin conciliar en este periodo · última conciliación: ' + fRep(ult.f) })
+        : (['cheques', 'ahorro', 'tarjeta'].includes(c.tipo) ? { e: 'no', corto: 'Sin conciliar', t: 'Sin conciliar' } : null);
+      return { c, apertura, cierre: run, movs, conc };
     });
     return { tipo, per, ini, fin, titulo, ing, gas, porCat, patIni: patrimonioEn(antes), patFin: patrimonioEn(fin), cuentas };
   }
   const signo$ = (v) => (v < -0.005 ? '−' : '') + fmtNum(Math.abs(v));
   function filaMovRep(m) {
-    return `<tr><td>${fRep(m.fecha)}</td><td>${esc(m.desc)}</td><td>${esc(m.cat || '')}</td><td class="num ${m.monto < 0 ? 'neg' : m.monto > 0 ? 'pos' : ''}">${m.monto === null ? '' : (m.monto > 0 ? '+' : m.monto < 0 ? '−' : '') + fmtNum(Math.abs(m.monto))}</td><td class="num">${signo$(m.saldo)}</td></tr>`;
+    return `<tr><td style="white-space:nowrap">${fRep(m.fecha)}${m.conc ? ' <span class="pos" title="Conciliado">✓</span>' : ''}</td><td>${esc(m.desc)}</td><td>${esc(m.cat || '')}</td><td class="num ${m.monto < 0 ? 'neg' : m.monto > 0 ? 'pos' : ''}">${m.monto === null ? '' : (m.monto > 0 ? '+' : m.monto < 0 ? '−' : '') + fmtNum(Math.abs(m.monto))}</td><td class="num">${signo$(m.saldo)}</td></tr>`;
   }
   function reporteHTML(d) {
     const flujo = d.ing - d.gas, cambio = d.patFin - d.patIni;
     const cats = Object.entries(d.porCat).map(([k, v]) => ({ n: (cat(k) ? cat(k).nombre : 'Sin categoría'), v })).filter((x) => Math.abs(x.v) > 0.005).sort((a, b) => b.v - a.v);
     let h = `<div class="rep-head"><h1>Mis Finanzas</h1><p class="rep-sub">Estado de cuenta · ${esc(d.titulo)}</p><p class="rep-sub">Generado el ${fRep(hoyISO())}</p></div>`;
     h += `<h2>Resumen</h2><div class="kv"><span>Patrimonio al inicio</span><b class="num">${signo$(d.patIni)}</b><span>Ingresos</span><b class="num pos">+${fmtNum(d.ing)}</b><span>Gastos</span><b class="num neg">−${fmtNum(d.gas)}</b><span>Flujo del periodo</span><b class="num ${flujo < 0 ? 'neg' : 'pos'}">${flujo < 0 ? '−' : '+'}${fmtNum(Math.abs(flujo))}</b><span>Patrimonio al cierre</span><b class="num">${signo$(d.patFin)}</b><span>Cambio en patrimonio</span><b class="num ${cambio < 0 ? 'neg' : 'pos'}">${cambio < 0 ? '−' : '+'}${fmtNum(Math.abs(cambio))}</b></div>`;
+    const conCon = d.cuentas.filter((a) => a.conc);
+    if (conCon.some((a) => a.conc.e !== 'no' || a.movs.some((m) => m.conc))) {
+      const cand = IC.candado.replace('<svg', '<svg style="width:13px;height:13px;vertical-align:-2px;margin-right:4px"');
+      h += `<h2>Conciliación bancaria</h2><div class="kv">${conCon.map((a) => `<span>${esc(a.c.nombre)}</span><b class="${a.conc.e === 'ok' ? 'pos' : a.conc.e === 'parcial' ? 'warn' : 'muted'}">${a.conc.e === 'no' ? '' : cand}${esc(a.conc.corto)}</b>`).join('')}</div><p class="rep-sub" style="margin-top:6px"><span class="pos">✓</span> = movimiento conciliado con el estado de cuenta del banco.</p>`;
+    }
     if (cats.length) h += `<h2>Gastos por categoría</h2><table><thead><tr><th>Categoría</th><th class="num">Monto</th></tr></thead><tbody>${cats.map((c) => `<tr><td>${esc(c.n)}</td><td class="num">${signo$(c.v)}</td></tr>`).join('')}</tbody></table>`;
     d.cuentas.forEach((a) => {
       h += `<h2>${esc(a.c.nombre)} · ${esc(TIPOS_CUENTA[a.c.tipo].n)}</h2>`;
+      if (a.conc) h += `<p class="rep-conc ${a.conc.e}">${a.conc.e === 'no' ? '' : IC.candado.replace('<svg', '<svg style="width:13px;height:13px;vertical-align:-2px;margin-right:4px"')}${esc(a.conc.t)}</p>`;
       h += `<table><thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th class="num">Monto</th><th class="num">Saldo</th></tr></thead><tbody>`;
       h += `<tr class="op"><td></td><td>Saldo inicial</td><td></td><td class="num"></td><td class="num">${signo$(a.apertura)}</td></tr>`;
       h += a.movs.map(filaMovRep).join('');
@@ -2694,8 +2746,10 @@
   }
   function reporteCSV(d) {
     const q = (v) => '"' + String(v).replace(/"/g, '""') + '"';
-    const filas = [['Fecha', 'Cuenta', 'Descripción', 'Categoría', 'Monto', 'Saldo']];
-    d.cuentas.forEach((a) => { a.movs.forEach((m) => filas.push([fRep(m.fecha), a.c.nombre, m.desc, m.cat || '', m.monto === null ? '' : m.monto.toFixed(2), m.saldo.toFixed(2)])); });
+    const filas = [['Fecha', 'Cuenta', 'Descripción', 'Categoría', 'Monto', 'Saldo', 'Conciliado']];
+    d.cuentas.forEach((a) => { a.movs.forEach((m) => filas.push([fRep(m.fecha), a.c.nombre, m.desc, m.cat || '', m.monto === null ? '' : m.monto.toFixed(2), m.saldo.toFixed(2), m.conc ? 'Sí' : ''])); });
+    const cc = d.cuentas.filter((a) => a.conc);
+    if (cc.length) { filas.push([]); filas.push(['Conciliación bancaria']); cc.forEach((a) => filas.push([a.c.nombre, a.conc.t])); }
     return '﻿' + filas.map((r) => r.map(q).join(',')).join('\r\n');
   }
   async function bajarArchivo(nombre, texto, mime) {
@@ -2717,11 +2771,15 @@
   function fitPDF(str, maxW, size) { str = String(str); if (anchoPDF(str, size) <= maxW) return str; let s = str; while (s.length > 1 && anchoPDF(s + '...', size) > maxW) s = s.slice(0, -1); return s + '...'; }
   function pdfEstado(d) {
     const PW = 612, PH = 792, M = 48, X1 = PW - M;
-    const cF = 48, cD = 104, cC = 290, mR = 486, sR = 564, wD = cC - cD - 8, wC = 418 - cC;
+    const cF = 48, cD = 112, cC = 290, mR = 486, sR = 564, wD = cC - cD - 8, wC = 418 - cC;
     const paginas = []; let ops = [], y = 0;
     const nueva = () => { if (ops.length) paginas.push(ops); ops = []; y = PH - M; };
-    const T = (x, str, size, bold) => { ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${x.toFixed(1)} ${y.toFixed(1)} Td (${latin1(str)}) Tj ET`); };
-    const TR = (xr, str, size, bold) => { T(xr - anchoPDF(String(str).replace(/−/g, '-'), size), str, size, bold); };
+    const T = (x, str, size, bold, rgb) => { ops.push(`${rgb ? 'q ' + rgb + ' rg ' : ''}BT /${bold ? 'F2' : 'F1'} ${size} Tf ${x.toFixed(1)} ${y.toFixed(1)} Td (${latin1(str)}) Tj ET${rgb ? ' Q' : ''}`); };
+    const VERDE = '0.10 0.50 0.22', NARANJA = '0.70 0.36 0.00', GRIS = '0.42 0.42 0.44';
+    const palomita = (x) => ops.push(`q ${VERDE} RG 1.3 w 1 J 1 j ${x.toFixed(1)} ${(y + 3.2).toFixed(1)} m ${(x + 2.6).toFixed(1)} ${(y + 0.6).toFixed(1)} l ${(x + 7.4).toFixed(1)} ${(y + 6.6).toFixed(1)} l S Q`);
+    const candado = (x, rgb) => ops.push(`q ${rgb} rg ${rgb} RG ${x.toFixed(1)} ${(y - 0.5).toFixed(1)} 8 6 re f 1.2 w ${(x + 1.9).toFixed(1)} ${(y + 5.5).toFixed(1)} m ${(x + 1.9).toFixed(1)} ${(y + 9.8).toFixed(1)} ${(x + 6.1).toFixed(1)} ${(y + 9.8).toFixed(1)} ${(x + 6.1).toFixed(1)} ${(y + 5.5).toFixed(1)} c S Q`);
+    const colorConc = (e) => (e === 'ok' ? VERDE : e === 'parcial' ? NARANJA : GRIS);
+    const TR = (xr, str, size, bold, rgb) => { T(xr - anchoPDF(String(str).replace(/−/g, '-'), size), str, size, bold, rgb); };
     const linea = (x1, y1, x2, y2, gris) => ops.push(`${gris != null ? gris.toFixed(2) + ' G ' : ''}${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S${gris != null ? ' 0 G' : ''}`);
     nueva();
     T(cF, 'Mis Finanzas', 18, true); y -= 18;
@@ -2732,15 +2790,32 @@
     seccion('Resumen');
     resumen.forEach(([k, v]) => { if (y < M + 16) { nueva(); } T(cF, k, 10, false); TR(X1, v, 10, false); y -= 15; });
     y -= 8;
+    const conCon = d.cuentas.filter((a) => a.conc);
+    if (conCon.some((a) => a.conc.e !== 'no' || a.movs.some((m) => m.conc))) {
+      seccion('Conciliación bancaria');
+      conCon.forEach((a) => {
+        if (y < M + 16) nueva();
+        const col = colorConc(a.conc.e), w = anchoPDF(a.conc.corto, 10) + (a.conc.e === 'no' ? 0 : 12);
+        T(cF, fitPDF(a.c.nombre, 260, 10), 10, false);
+        if (a.conc.e !== 'no') candado(X1 - w, col);
+        TR(X1, a.conc.corto, 10, a.conc.e === 'ok', col);
+        y -= 15;
+      });
+      if (y < M + 16) nueva();
+      palomita(cF); T(cF + 12, '= movimiento conciliado con el estado de cuenta del banco', 9, false, GRIS); y -= 20;
+    }
     const cats = Object.entries(d.porCat).map(([k, v]) => ({ n: (cat(k) ? cat(k).nombre : 'Sin categoría'), v })).filter((x) => Math.abs(x.v) > 0.005).sort((a, b) => b.v - a.v);
     if (cats.length) { seccion('Gastos por categoría'); cats.forEach((c) => { if (y < M + 16) nueva(); T(cF, fitPDF(c.n, 300, 10), 10, false); TR(X1, money(c.v), 10, false); y -= 15; }); y -= 8; }
     const encTabla = () => { T(cF, 'Fecha', 8.5, true); T(cD, 'Descripción', 8.5, true); T(cC, 'Categoría', 8.5, true); TR(mR, 'Monto', 8.5, true); TR(sR, 'Saldo', 8.5, true); y -= 3; linea(cF, y, X1, y, 0.5); y -= 12; };
     d.cuentas.forEach((a) => {
       if (y < M + 56) nueva();
-      seccion(a.c.nombre + ' - ' + TIPOS_CUENTA[a.c.tipo].n); encTabla();
-      const fila = (fecha, desc, catn, monto, saldo) => {
+      seccion(a.c.nombre + ' - ' + TIPOS_CUENTA[a.c.tipo].n);
+      if (a.conc) { const col = colorConc(a.conc.e); if (a.conc.e !== 'no') candado(cF, col); T(a.conc.e === 'no' ? cF : cF + 12, fitPDF(a.conc.t, X1 - cF - 12, 9), 9, a.conc.e === 'ok', col); y -= 16; }
+      encTabla();
+      const fila = (fecha, desc, catn, monto, saldo, conc) => {
         if (y < M + 16) { nueva(); encTabla(); }
         if (fecha) T(cF, fRep(fecha), 9, false);
+        if (conc) palomita(cF + 49);
         T(cD, fitPDF(desc, wD, 9), 9, false);
         if (catn) T(cC, fitPDF(catn, wC, 9), 9, false);
         if (monto != null && monto !== '') TR(mR, monto, 9, false);
@@ -2748,7 +2823,7 @@
         y -= 13;
       };
       fila(null, 'Saldo inicial', '', '', money(a.apertura));
-      a.movs.forEach((m) => fila(m.fecha, m.desc, m.cat, m.monto === null ? '' : (m.monto < 0 ? '-' : m.monto > 0 ? '+' : '') + money(Math.abs(m.monto)), money(m.saldo)));
+      a.movs.forEach((m) => fila(m.fecha, m.desc, m.cat, m.monto === null ? '' : (m.monto < 0 ? '-' : m.monto > 0 ? '+' : '') + money(Math.abs(m.monto)), money(m.saldo), m.conc));
       linea(cF, y + 9, X1, y + 9, 0.5);
       fila(null, 'Saldo final', '', '', money(a.cierre));
       if (!a.movs.length) { T(cD, 'Sin movimientos en el periodo.', 9, false); y -= 13; }
@@ -3228,7 +3303,7 @@
     'programados': () => sheetProgramados(), 'nuevo-rec': () => sheetRec(null), 'editar-rec': (t) => sheetRec(t.dataset.id),
     'rec-confirmar': (t) => { const r = S.recurrentes.find((x) => x.id === t.dataset.id); if (!r) return; S.movimientos.push(movDeRec(r, t.dataset.f)); r.hasta = t.dataset.f; guardar(); render(); toast('Movimiento registrado'); },
     'rec-saltar': (t) => { const r = S.recurrentes.find((x) => x.id === t.dataset.id); if (!r) return; r.hasta = t.dataset.f; guardar(); render(); toast('Se saltó esta vez'); },
-    'postear': (t) => { const x = S.movimientos.find((m) => m.id === t.dataset.id); if (!x) return; x.posteado = !x.posteado; guardar(); if (vista === 'movimientos') renderMovLista(); else render(); },
+    'postear': (t) => { const x = S.movimientos.find((m) => m.id === t.dataset.id); if (!x) return; if (bloqueado(x)) { toast('Conciliado: ya no se puede cambiar'); return; } x.posteado = !x.posteado; guardar(); if (vista === 'movimientos') renderMovLista(); else render(); },
     'nuevo-prest': () => sheetPrest(null), 'editar-prest': (t) => sheetPrest(t.dataset.id),
     'abrir-prest': (t) => { prestAbierto = t.dataset.id; render(); window.scrollTo(0, 0); },
     'prest-volver': () => { prestAbierto = null; render(); window.scrollTo(0, 0); },
