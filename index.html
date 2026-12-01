@@ -699,7 +699,7 @@
       saldoCorte: c.saldoCorte && /^\d{4}-\d{2}-\d{2}$/.test(c.saldoCorte.f || '') ? { f: c.saldoCorte.f, v: Math.max(0, num(c.saldoCorte.v)) } : null,
       autopago: c.autopago && c.autopago.cuentaId ? { cuentaId: String(c.autopago.cuentaId), hasta: /^\d{4}-\d{2}-\d{2}$/.test(c.autopago.hasta || '') ? c.autopago.hasta : '', pendiente: c.autopago.pendiente && /^\d{4}-\d{2}-\d{2}$/.test(c.autopago.pendiente.corte || '') && /^\d{4}-\d{2}-\d{2}$/.test(c.autopago.pendiente.venc || '') ? { corte: c.autopago.pendiente.corte, venc: c.autopago.pendiente.venc } : null } : null,
       tasaTarjeta: Math.max(0, num(c.tasaTarjeta)), pagoMinimo: Math.max(0, num(c.pagoMinimo)),
-      concPrev: c.concPrev && /^\d{4}-\d{2}-\d{2}$/.test(c.concPrev.f || '') ? { f: c.concPrev.f, v: num(c.concPrev.v) } : null,
+      conciliaciones: (Array.isArray(c.conciliaciones) && c.conciliaciones.length ? c.conciliaciones : (c.conciliacion ? [c.conciliacion] : [])).filter((k) => k && /^\d{4}-\d{2}-\d{2}$/.test(k.f || '')).map((k) => ({ f: k.f, v: num(k.v), desde: /^\d{4}-\d{2}-\d{2}$/.test(k.desde || '') ? k.desde : '' })).sort((a, b) => a.f.localeCompare(b.f)).slice(-120),
       conciliacion: c.conciliacion && /^\d{4}-\d{2}-\d{2}$/.test(c.conciliacion.f || '') ? { f: c.conciliacion.f, v: num(c.conciliacion.v) } : null,
       concBorrador: c.concBorrador && /^\d{4}-\d{2}-\d{2}$/.test(c.concBorrador.f || '') ? { f: c.concBorrador.f, v: num(c.concBorrador.v), desde: /^\d{4}-\d{2}-\d{2}$/.test(c.concBorrador.desde || '') ? c.concBorrador.desde : '', vi: c.concBorrador.vi == null || c.concBorrador.vi === '' ? null : num(c.concBorrador.vi), marcados: c.concBorrador.marcados && typeof c.concBorrador.marcados === 'object' ? Object.fromEntries(Object.entries(c.concBorrador.marcados).map(([k, v]) => [k, !!v])) : {} } : null
     }));
@@ -1827,13 +1827,15 @@
         if (etiquetados) {
           S.movimientos = S.movimientos.filter((x) => !(x.ajuste && x.conciliadoEl === f && x.cuentaId === c.id));
           movsDeCuenta(c).forEach((x) => { if (x.conciliadoEl === f) { x.conciliado = false; x.conciliadoEl = null; } });
-          c.conciliacion = c.concPrev && c.concPrev.f < f ? c.concPrev : null;
+          c.conciliaciones = (c.conciliaciones || []).filter((k) => k.f !== f);
+          const ult = c.conciliaciones[c.conciliaciones.length - 1];
+          c.conciliacion = ult ? { f: ult.f, v: ult.v } : null;
         } else {
           S.movimientos = S.movimientos.filter((x) => !(x.ajuste && x.conciliado && x.cuentaId === c.id));
           movsDeCuenta(c).forEach((x) => { x.conciliado = false; x.conciliadoEl = null; });
-          c.conciliacion = null;
+          c.conciliacion = null; c.conciliaciones = [];
         }
-        c.concPrev = null; c.concBorrador = null;
+        c.concBorrador = null;
         guardar(); render(); sheetCuadre(c.id, 1); toast('Conciliación deshecha');
       });
       b.querySelector('[type=submit]').textContent = 'Siguiente';
@@ -1928,7 +1930,7 @@
       todos.filter(marcado).forEach((x) => { x.conciliado = true; x.conciliadoEl = hasta; x.posteado = true; });
       if (primera) antes.filter((x) => !marcado(x)).forEach((x) => { x.conciliado = true; x.conciliadoEl = hasta; }); // ya venían en el saldo inicial
       if (ajusteMov) { ajusteMov.conciliadoEl = hasta; S.movimientos.push(ajusteMov); }
-      c.concPrev = c.conciliacion || null;
+      c.conciliaciones = [...(c.conciliaciones || []).filter((k) => k.f !== hasta), { f: hasta, v: final, desde: bor.desde }];
       c.conciliacion = { f: hasta, v: final };
       c.concBorrador = null;
       guardar(); cerrarSheet(); render();
@@ -1949,6 +1951,19 @@
       const mov = { id: nuevoId('m'), tipo: dif > 0 ? (esT ? 'devolucion' : 'ingreso') : 'gasto', monto: Math.abs(dif), cuentaId: c.id, cuentaDestinoId: null, categoriaId: null, partes: null, fecha: bor.f, nota: 'Ajuste de conciliación', posteado: true, conciliado: true, ajuste: true, recurrenteId: null, autopagoDe: null, creado: new Date().toISOString() };
       terminar(mov);
     });
+  }
+  function sheetConciliado(id, f) {
+    const c = cuenta(id); if (!c) return;
+    const k = (c.conciliaciones || []).find((x) => x.f === f); if (!k) return;
+    const esT = c.tipo === 'tarjeta', ver = (v) => (esT ? (v <= 0.005 ? moneyAbs(v) : money(v) + ' a favor') : money(v));
+    const lst = c.conciliaciones, i = lst.indexOf(k), ant = i > 0 ? lst[i - 1] : null, ultima = i === lst.length - 1;
+    const movs = movsDeCuenta(c).filter((x) => x.conciliado && x.conciliadoEl === f);
+    abrirSheet(`${cabeza('Conciliado', false)}<div style="display:grid; gap:14px">
+      <p style="margin:0; font-size:17px"><span class="pos" style="font-weight:700">✓ Conciliado</span> · ${esc(c.nombre)}</p>
+      <dl class="kv"><div><dt>Periodo</dt><dd>${k.desde ? fechaTxt(parseISO(k.desde)) + ' – ' : 'Al '}${fechaTxt(parseISO(k.f))}</dd></div>${ant ? `<div><dt>${esT ? 'Saldo anterior' : 'Saldo inicial'}</dt><dd>${ver(ant.v)}</dd></div>` : ''}<div><dt>${esT ? 'Saldo nuevo' : 'Saldo final'}</dt><dd>${ver(k.v)}</dd></div>${movs.length ? `<div><dt>Movimientos conciliados</dt><dd>${movs.length}</dd></div>` : ''}</dl>
+      ${ultima ? `<button class="btn block tinted" type="button" data-act="cuadre" data-id="${c.id}">Conciliar el siguiente estado de cuenta</button>` : ''}
+      ${ultima ? '<p class="note" style="margin:0">Si necesitas corregirla, entra a «Conciliar el siguiente estado de cuenta» y toca «Deshacer la conciliación».</p>' : '<p class="note" style="margin:0">Para cambiar esta conciliación primero hay que deshacer las que vienen después.</p>'}
+    </div>`);
   }
   function vCuentaDet(c) {
     const v = saldos()[c.id], esT = c.tipo === 'tarjeta', t = TIPOS_CUENTA[c.tipo];
@@ -1972,7 +1987,10 @@
       if (esT) { const e = estadoTarjeta(c); btns += `<button class="btn small tinted" type="button" data-act="transferir" data-hacia="${c.id}" data-monto="${e && e.porPagar > 0.005 ? e.porPagar.toFixed(2) : ''}">Pagar${e && e.porPagar > 0.005 ? ' ' + money(e.porPagar) : ''}</button>`; }
       else btns += `<button class="btn small tinted" type="button" data-act="transferir" data-desde="${c.id}">${IC.flechas.replace('<svg', '<svg style="width:18px;height:18px"')}Transferir</button>`;
     }
-    btns += `<button class="btn small tinted" type="button" data-act="cuadre" data-id="${c.id}">${IC.check.replace('<svg', '<svg style="width:16px;height:16px"')}${c.concBorrador ? 'Continuar conciliación' : 'Conciliar'}</button>`;
+    const concMes = (c.conciliaciones || []).find((k) => k.f.slice(0, 7) === mesMov);
+    btns += concMes
+      ? `<button class="btn small" type="button" data-act="conciliado-ver" data-id="${c.id}" data-f="${concMes.f}" style="background:var(--c-green); color:#fff">${IC.check.replace('<svg', '<svg style="width:16px;height:16px"')}Conciliado</button>`
+      : `<button class="btn small tinted" type="button" data-act="cuadre" data-id="${c.id}">${IC.check.replace('<svg', '<svg style="width:16px;height:16px"')}${c.concBorrador ? 'Continuar conciliación' : 'Conciliar'}</button>`;
     if (c.conciliacion) sub += `<p class="sub" style="margin:0"><span class="pos">✓</span> Conciliada al ${fCorta(c.conciliacion.f)}</p>`;
     html += `<section class="hero">${big}${sub}<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px">${btns}</div></section>`;
     html += mnav('mes-mov', mesMov);
@@ -3204,6 +3222,7 @@
     'ver-mov-cuenta': (t) => abrirCuenta(t.dataset.id),
     'abrir-cuenta': (t) => abrirCuenta(t.dataset.id),
     'cuadre': (t) => sheetCuadre(t.dataset.id),
+    'conciliado-ver': (t) => sheetConciliado(t.dataset.id, t.dataset.f),
     'cuenta-volver': () => { cuentaAbierta = null; filtro.cuenta = ''; filtro.q = ''; filtro.estado = ''; render(); window.scrollTo(0, 0); },
     'todos-mov': (t) => { cerrarSheet(); cuentaAbierta = null; filtro.cuenta = ''; filtro.cat = ''; filtro.q = ''; filtro.estado = ''; mesMov = ymHoy(); ir('movimientos'); if (t.dataset.foco) setTimeout(() => { const q = $("#f-q"); if (q && vista === "movimientos") q.focus(); }, 60); },
     'programados': () => sheetProgramados(), 'nuevo-rec': () => sheetRec(null), 'editar-rec': (t) => sheetRec(t.dataset.id),
