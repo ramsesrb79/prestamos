@@ -1,5 +1,5 @@
 // Guarda la app en el dispositivo para que funcione sin internet.
-const VERSION = 'finanzas-v6';
+const VERSION = 'finanzas-v7';
 const ARCHIVOS = ['./', './index.html', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.png'];
 
 self.addEventListener('install', (e) => {
@@ -14,8 +14,14 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   // La página: siempre la versión más nueva de internet (sin usar la memoria del navegador); si no hay internet, la copia guardada
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then((r) => { const copia = r.clone(); caches.open(VERSION).then((c) => c.put('./index.html', copia)); return r; })
-      .catch(() => caches.match('./index.html')));
+    // Solo la app se guarda como copia (no la página de privacidad ni páginas de error del servidor)
+    const esApp = url.origin === location.origin && /\/(index\.html)?$/.test(url.pathname);
+    const guardada = () => (esApp ? caches.match('./index.html') : caches.match(req)).then((hit) => hit || Response.error());
+    e.respondWith(fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then((r) => {
+      if (esApp && r.ok) { const copia = r.clone(); caches.open(VERSION).then((c) => c.put('./index.html', copia)); return r; }
+      if (esApp && !r.ok) return caches.match('./index.html').then((hit) => hit || r);
+      return r;
+    }).catch(guardada));
     return;
   }
   // Íconos, fuentes y demás: la copia guardada, y si no existe se descarga y se guarda

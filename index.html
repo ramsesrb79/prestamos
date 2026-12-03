@@ -202,6 +202,11 @@
   .legend span { flex: 1; min-width: 0; }
   .legend em { font-style: normal; color: var(--label-2); font-variant-numeric: tabular-nums; }
   .legend strong { font-weight: 500; font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }
+  /* Pantallas muy angostas (iPhone SE de 4"): que nada se salga de la tarjeta */
+  @media (max-width: 359px) {
+    .legend div { gap: 6px; } .legend strong { min-width: 0; } .legend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .kv dt { min-width: 0; } .kv dd { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+  }
 
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
   .chart-row { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
@@ -1044,7 +1049,7 @@
   }
   function cuotasMes(ym) {
     let t = 0;
-    S.prestamos.forEach((p) => { if (p.enPatrimonio === false) return; const r = amortizar(p).rows.find((r) => !r.fin && isoDe(r.fecha).slice(0, 7) === ym); if (r) t += r.pago; });
+    S.prestamos.forEach((p) => { if (p.enPatrimonio === false) return; const r = amortizar(p).rows.find((r) => !r.fin && isoDe(r.fecha).slice(0, 7) === ym); if (r) t += Math.round(r.pago * 100) / 100; }); // cada pago redondeado a centavos, como lo cobra el banco
     return t;
   }
   function mesesHasta(iso) { const h = new Date(), d = parseISO(iso); return (d.getFullYear() - h.getFullYear()) * 12 + (d.getMonth() - h.getMonth()) + 1; }
@@ -3285,7 +3290,7 @@
         let salt;
         try { salt = unb64(d.cifrado.salt); const iv = unb64(d.cifrado.iv), ct = unb64(d.datos); if (salt.length < 8 || iv.length !== 12 || ct.length < 17) throw new Error('corta'); }
         catch (e) { toast('Esta copia está incompleta o dañada. Prueba con otra copia.'); return; }
-        const iter = d.cifrado.iter || ITER_COPIA;
+        const iter = Math.min(5e6, Math.max(1e4, Math.round(+d.cifrado.iter) || ITER_COPIA)); // límites para que una copia rara no congele la app
         const una = async (pass) => descifrar(await derivar(pass, salt, iter), d.cifrado.iv, d.datos);
         const probar = async (pass) => {
           const t = pass.trim();
