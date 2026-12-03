@@ -298,6 +298,12 @@
   tbody tr.hoy td { border-bottom: 2px solid var(--tint); }
   tbody tr.fin td { color: var(--label-3); }
   td.int { color: var(--neg); }
+  table.tabla-comp { min-width: 0; font-size: 14px; }
+  .kv-f { display: block; font-size: 13px; color: var(--label-3); margin-top: 1px; }
+  .kv div:has(.kv-f) { align-items: center; }
+  .tabla-comp th, .tabla-comp td { padding: 7px 6px; }
+  .tabla-comp th:first-child, .tabla-comp td:first-child { padding-left: 10px; } .tabla-comp th:last-child, .tabla-comp td:last-child { padding-right: 10px; }
+  .tabla-comp th:nth-child(2), .tabla-comp td:nth-child(2) { text-align: right; }
   td.cap { color: var(--pos); }
   td.sal { font-weight: 600; }
   tfoot td { position: sticky; bottom: 0; background: var(--card); border-top: .5px solid var(--sep); padding: 10px 12px; font-weight: 600; text-align: right; white-space: nowrap; }
@@ -1244,10 +1250,12 @@
     const pts = meses.map((m) => { bal += net[m]; return { ym: m, v: bal, flujo: net[m] }; });
     return { pts, min: pts.reduce((a, b) => (b.v < a.v ? b : a), pts[0]), hayFlujo: pts.some((p) => Math.abs(p.flujo) > 0.005) };
   }
+  const anchoEje = (lo, hi) => Math.max(34, 10 + 6.2 * Math.max(...[lo, (lo + hi) / 2, hi].map((v) => compact(v).length)));
   function barrasPatrimonio(pts) {
-    const W = 340, H = 176, L = 42, R = 8, T = 12, B = 26, ph = H - T - B, pw = W - L - R;
+    const W = 340, H = 176, R = 8, T = 12, B = 26, ph = H - T - B;
     const vals = pts.map((p) => p.v); let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
     if (hi - lo < 1) hi = lo + 1; const padv = (hi - lo) * 0.08; hi += padv; if (lo < 0) lo -= padv;
+    const L = anchoEje(lo, hi), pw = W - L - R;
     const y = (v) => T + ph - ((v - lo) / (hi - lo)) * ph, y0 = y(0);
     const colW = pw / pts.length, bw = Math.min(26, colW * 0.62);
     let g = '';
@@ -1261,6 +1269,82 @@
       if (i % step === 0 || i === pts.length - 1) g += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(mesCorto(p.ym))}</text>`;
     });
     return `<svg class="bars pat-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Patrimonio neto por mes">${g}</svg>`;
+  }
+  // Primer día con datos (movimientos, cuentas, saldos de retiro o préstamos)
+  function inicioDatos() {
+    let f = hoyISO();
+    const low = (d) => { if (d && d < f) f = d; };
+    S.movimientos.forEach((m) => low(m.fecha));
+    S.cuentas.forEach((c) => { if (c.creado) low(/^\d{4}-\d{2}-\d{2}/.test(c.creado) ? c.creado.slice(0, 10) : isoDe(new Date(c.creado))); (c.historial || []).forEach((h) => low(h.f)); });
+    S.prestamos.forEach((p) => { if (p.enPatrimonio !== false) low(p.fecha); });
+    return f;
+  }
+  const finDeMes = (y, m) => { const ym = y + '-' + pad(m); return ym + '-' + pad(diasDelMes(ym)); };
+  // Cierre del año pasado contra lo que va de este año (tarjeta de Patrimonio en el tiempo)
+  function bloqueCierreAnio() {
+    const hoy = hoyISO(), Y = +hoy.slice(0, 4), finAnt = (Y - 1) + '-12-31';
+    if (inicioDatos() > finAnt) return '';
+    const vAnt = patrimonioEn(finAnt), vHoy = patrimonioEn(hoy), d = vHoy - vAnt;
+    const pc = vAnt > 0.005 ? ` (${d >= 0 ? '+' : '−'}${pct(Math.abs(d) / vAnt * 100)})` : '';
+    return `<dl class="kv" style="margin-top:12px"><div><dt>Cierre de ${Y - 1}<small class="kv-f">${fechaTxt(parseISO(finAnt))}</small></dt><dd>${money(vAnt)}</dd></div><div><dt>Hoy<small class="kv-f">${fechaTxt(parseISO(hoy))}</small></dt><dd>${money(vHoy)}</dd></div><div><dt>Lo que va de ${Y}</dt><dd class="${d >= -0.005 ? 'pos' : 'neg'}">${d >= -0.005 ? '+' : '−'}${moneyAbs(d)}${pc}</dd></div></dl>
+      <button class="btn block tinted" type="button" data-act="comparar-anios" style="margin-top:12px">Comparar mes a mes con ${Y - 1}</button>`;
+  }
+  function barrasComparar(filas) {
+    const vals = []; filas.forEach((f) => { if (f.a != null) vals.push(f.a); if (f.y != null) vals.push(f.y); });
+    if (!vals.length) return '';
+    const W = 340, H = 176, R = 8, T = 12, B = 26, ph = H - T - B;
+    let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+    if (hi - lo < 1) hi = lo + 1; const padv = (hi - lo) * 0.08; hi += padv; if (lo < 0) lo -= padv;
+    const L = anchoEje(lo, hi), pw = W - L - R;
+    const y = (v) => T + ph - ((v - lo) / (hi - lo)) * ph, y0 = y(0);
+    const colW = pw / 12, bw = Math.min(10, colW * 0.36);
+    let g = '';
+    [lo, (lo + hi) / 2, hi].forEach((mv) => { const yy = y(mv).toFixed(1); g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"/><text x="${L - 6}" y="${(+yy + 3.5).toFixed(1)}" text-anchor="end">${compact(mv)}</text>`; });
+    if (lo < 0 && hi > 0) g += `<line x1="${L}" x2="${W - R}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}" style="stroke:var(--label-3); stroke-width:.9"/>`;
+    filas.forEach((f, i) => {
+      const cx = L + colW * i + colW / 2;
+      [[f.a, cx - bw - 0.8, 'var(--c-gray)', 0.6], [f.y, cx + 0.8, 'var(--c-blue)', 1]].forEach(([v, x, col, op]) => {
+        if (v == null) return;
+        const yv = y(v), top = Math.min(yv, y0), hgt = Math.max(1.4, Math.abs(yv - y0));
+        g += `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${hgt.toFixed(1)}" rx="2" style="fill:${col}; opacity:${op}"/>`;
+      });
+      if (i % 2 === 0) g += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(mesCorto('2000-' + pad(f.m)))}</text>`;
+    });
+    return `<svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="Patrimonio neto por mes, comparado con el año anterior">${g}</svg>`;
+  }
+  function sheetCompararAnios(anio) {
+    const hoy = hoyISO(), Yh = +hoy.slice(0, 4), ini = inicioDatos(), Ymin = +ini.slice(0, 4) + 1;
+    const Y = Math.min(Yh, Math.max(Ymin, anio || Yh)), A = Y - 1;
+    const valor = (iso) => (iso < ini ? null : patrimonioEn(iso > hoy ? hoy : iso));
+    const filas = [];
+    for (let m = 1; m <= 12; m++) { const fY = finDeMes(Y, m); filas.push({ m, a: valor(finDeMes(A, m)), y: fY.slice(0, 7) <= hoy.slice(0, 7) ? valor(fY) : null }); }
+    const cierreAA = valor((A - 1) + '-12-31'), cierreA = valor(A + '-12-31');
+    const actual = Y === Yh ? patrimonioEn(hoy) : valor(Y + '-12-31');
+    const md = hoy.slice(5), fAnt = A + '-' + (md === '02-29' ? '02-28' : md), mismaFecha = Y === Yh ? valor(fAnt) : null;
+    const signo = (v) => `<span class="${v >= -0.005 ? 'pos' : 'neg'}">${v >= -0.005 ? '+' : '−'}${moneyAbs(v)}</span>`;
+    const f = (iso) => fechaTxt(parseISO(iso));
+    const kv = [];
+    if (cierreAA != null) kv.push([`Cierre de ${A - 1}`, money(cierreAA), f((A - 1) + '-12-31')]);
+    if (cierreA != null) kv.push([`Cierre de ${A}`, money(cierreA), f(A + '-12-31')]);
+    if (cierreAA != null && cierreA != null) kv.push([`Lo que cambió en ${A}`, signo(cierreA - cierreAA)]);
+    kv.push([Y === Yh ? 'Hoy' : `Cierre de ${Y}`, money(actual), f(Y === Yh ? hoy : Y + '-12-31')]);
+    if (cierreA != null) kv.push([Y === Yh ? `Lo que va de ${Y}` : `Lo que cambió en ${Y}`, signo(actual - cierreA)]);
+    if (mismaFecha != null) { kv.push([`Hace un año`, money(mismaFecha), f(fAnt)]); kv.push(['Contra hace un año', signo(actual - mismaFecha)]); }
+    const ent = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }); // en la tabla, sin centavos para que quepa en el iPhone
+    const celda = (v) => (v == null ? '<td class="muted">—</td>' : `<td class="${v < -0.5 ? 'neg' : ''}">${ent.format(Math.round(v) || 0)}</td>`);
+    const signoEnt = (v) => `<span class="${v >= -0.5 ? 'pos' : 'neg'}">${v >= -0.5 ? '+' : '−'}${ent.format(Math.abs(Math.round(v)))}</span>`;
+    const b = abrirSheet(`${cabeza('Comparar años', false)}<div style="display:grid; gap:14px">
+      <div class="mnav" style="margin:0"><button class="icon-btn" type="button" id="ca-prev" aria-label="Años anteriores" ${A - 1 < Ymin - 1 || Y - 1 < Ymin ? 'disabled' : ''}>${IC.izq}</button><strong>${Y} contra ${A}</strong><button class="icon-btn" type="button" id="ca-next" aria-label="Años siguientes" ${Y >= Yh ? 'disabled' : ''}>${IC.der || IC.izq.replace('<svg', '<svg style="transform:scaleX(-1)"')}</button></div>
+      <div class="card" style="background:var(--sheet-card)"><dl class="kv" style="margin:0; padding:0; border:0">${kv.map(([k, v, fe]) => `<div><dt>${k}${fe ? `<small class="kv-f">${fe}</small>` : ''}</dt><dd>${v}</dd></div>`).join('')}</dl></div>
+      <div class="card" style="background:var(--sheet-card)"><h3 style="margin:0 0 6px">Mes a mes</h3>
+        <p class="muted" style="font-size:13px; margin:0 0 8px; display:flex; gap:14px"><span><i style="display:inline-block; width:10px; height:10px; border-radius:3px; background:var(--c-gray); opacity:.6; margin-right:5px"></i>${A}</span><span><i style="display:inline-block; width:10px; height:10px; border-radius:3px; background:var(--c-blue); margin-right:5px"></i>${Y}</span></p>
+        ${barrasComparar(filas)}
+        <div class="table-scroll" style="max-height:none"><table class="tabla-comp"><thead><tr><th>Mes</th><th>${A}</th><th>${Y}</th><th>Diferencia</th></tr></thead><tbody>${filas.map((x) => `<tr><td>${esc(mesCorto('2000-' + pad(x.m)))}</td>${celda(x.a)}${celda(x.y)}${x.a != null && x.y != null ? `<td>${signoEnt(x.y - x.a)}</td>` : '<td class="muted">—</td>'}</tr>`).join('')}</tbody></table></div>
+      </div>
+      <p class="note" style="margin:0">Patrimonio neto al cierre de cada mes: todo lo que tienes menos todo lo que debes. El mes en curso se cuenta hasta hoy.</p>
+    </div>`);
+    $('#ca-prev', b).addEventListener('click', () => sheetCompararAnios(Y - 1));
+    $('#ca-next', b).addEventListener('click', () => sheetCompararAnios(Y + 1));
   }
   function selPatrimonio(hit) {
     const svg = hit.closest('svg'), card = hit.closest('.card'); if (!svg || !card) return;
@@ -1657,7 +1741,7 @@
     html += `<section class="section"><div class="sh"><h2>Lo que tienes</h2><button class="link sm" type="button" data-act="tab" data-v="cuentas">Cuentas</button></div><div class="card"><p class="muted" style="font-size:15px">Patrimonio neto</p><p class="big tap ${pat.neto < -0.005 ? 'neg' : ''}" data-act="desglose" data-k="patrimonio" style="font:700 34px/1.15 var(--font-r)">${money(pat.neto)}</p>
       <dl class="kv"><div class="tap" data-act="desglose" data-k="grupo" data-g="efectivo"><dt>Bancos y efectivo</dt><dd>${money(pat.efectivo)}</dd></div>${pat.inv ? `<div class="tap" data-act="desglose" data-k="grupo" data-g="inv"><dt>Inversiones</dt><dd>${money(pat.inv)}</dd></div>` : ''}${pat.ret ? `<div class="tap" data-act="desglose" data-k="grupo" data-g="ret"><dt>Retiro</dt><dd>${money(pat.ret)}</dd></div>` : ''}<div class="tap" data-act="desglose" data-k="grupo" data-g="tarj"><dt>Tarjetas de crédito</dt><dd class="${pat.tarj < -0.005 ? 'neg' : ''}">${money(pat.tarj)}</dd></div><div class="tap" data-act="desglose" data-k="grupo" data-g="prest"><dt>Préstamos</dt><dd class="${pat.prest > 0.005 ? 'neg' : ''}">${pat.prest > 0.005 ? '−' : ''}${moneyAbs(pat.prest)}</dd></div></dl></div></section>`;
     const serie = seriePatrimonio();
-    if (serie.length >= 2) { const dif = serie[serie.length - 1].v - serie[0].v, ult = serie[serie.length - 1]; html += `<section class="card"><div class="sh" style="margin-bottom:2px"><h3>Patrimonio en el tiempo</h3><span class="${dif >= 0 ? 'pos' : 'neg'}" style="font-size:15px; font-weight:600">${dif >= 0 ? '+' : '−'}${moneyAbs(dif)}</span></div><button class="link sm" type="button" data-act="desglose" data-k="patrimonio" style="padding:0; margin:0 0 4px">Ver de qué se forma</button><p class="muted chart-sel" style="font-size:14px; margin:0 0 8px"><b style="color:var(--label)">${esc(mesCorto(ult.ym))} ${ult.ym.slice(0, 4)}</b> · ${money(ult.v)}</p>${barrasPatrimonio(serie)}</section>`; }
+    if (serie.length >= 2) { const dif = serie[serie.length - 1].v - serie[0].v, ult = serie[serie.length - 1]; html += `<section class="card"><div class="sh" style="margin-bottom:2px"><h3>Patrimonio en el tiempo</h3><span class="${dif >= 0 ? 'pos' : 'neg'}" style="font-size:15px; font-weight:600">${dif >= 0 ? '+' : '−'}${moneyAbs(dif)}</span></div><button class="link sm" type="button" data-act="desglose" data-k="patrimonio" style="padding:0; margin:0 0 4px">Ver de qué se forma</button><p class="muted chart-sel" style="font-size:14px; margin:0 0 8px"><b style="color:var(--label)">${esc(mesCorto(ult.ym))} ${ult.ym.slice(0, 4)}</b> · ${money(ult.v)}</p>${barrasPatrimonio(serie)}${bloqueCierreAnio()}</section>`; }
 
     const gastosCat = Object.entries(d.st.porCat).map(([k, v]) => ({ c: cat(k), k, v })).filter((x) => (x.c ? x.c.tipo === 'gasto' : x.k === '_g') && x.v > 0).sort((a, b) => b.v - a.v);
     const top = gastosCat.slice(0, 5).map((x) => ({ v: x.v, color: x.c ? x.c.color : 'gray', n: x.c ? x.c.nombre : 'Sin categoría', k: x.k }));
@@ -3338,6 +3422,7 @@
     'abrir-cuenta': (t) => abrirCuenta(t.dataset.id),
     'cuadre': (t) => sheetCuadre(t.dataset.id),
     'conciliado-ver': (t) => sheetConciliado(t.dataset.id, t.dataset.f),
+    'comparar-anios': () => sheetCompararAnios(),
     'ver-inactivas': () => { verInactivas = !verInactivas; render(); },
     'reactivar-cuenta': (t) => reactivarCuenta(t.dataset.id),
     'cuenta-volver': () => { cuentaAbierta = null; filtro.cuenta = ''; filtro.q = ''; filtro.estado = ''; render(); window.scrollTo(0, 0); },
