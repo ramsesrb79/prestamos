@@ -383,6 +383,7 @@
   .overlay { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .4); display: grid; place-items: center; padding: 24px; }
   .alert { background: var(--sheet-card); border-radius: 14px; width: 100%; max-width: 300px; text-align: center; overflow: hidden; }
   .alert-body { padding: 20px 16px 16px; display: grid; gap: 4px; }
+  #c-texto { white-space: pre-line; }
   .alert h2 { font: 600 17px var(--font); }
   .alert p { font-size: 13px; color: var(--label-2); }
   .alert-btns { display: grid; grid-template-columns: 1fr 1fr; border-top: .5px solid var(--sep); }
@@ -702,7 +703,7 @@
     s = s && typeof s === 'object' ? s : {};
     const out = { version: 1, cuentas: [], movimientos: [], categorias: [], metas: [], prestamos: [], recurrentes: [], config: { ingresoMensual: 0, ahorroMensual: 0 } };
     out.cuentas = (Array.isArray(s.cuentas) ? s.cuentas : []).filter((c) => c && c.id).map((c) => ({
-      id: String(c.id), nombre: String(c.nombre || 'Cuenta'), tipo: TIPOS_CUENTA[c.tipo] ? c.tipo : 'cheques',
+      id: String(c.id), nombre: String(c.nombre || 'Cuenta'), tipo: TIPOS_CUENTA[c.tipo] ? c.tipo : 'cheques', inactiva: !!c.inactiva,
       saldoInicial: num(c.saldoInicial), limite: Math.max(0, num(c.limite)), creado: c.creado || new Date().toISOString(),
       historial: Array.isArray(c.historial) ? c.historial.filter((h) => h && /^\d{4}-\d{2}-\d{2}$/.test(h.f || '')).map((h) => ({ f: h.f, v: num(h.v) })).slice(-60) : [],
       diaPago: Math.min(31, Math.max(0, Math.round(num(c.diaPago)))), diaCorte: Math.min(31, Math.max(0, Math.round(num(c.diaCorte)))),
@@ -1098,7 +1099,7 @@
       const ap = c.autopago;
       if (c.tipo !== 'tarjeta' || !ap || !ap.cuentaId || !c.diaPago || !c.diaCorte) return;
       const fuente = cuenta(ap.cuentaId);
-      if (!fuente || fuente.id === c.id) return;
+      if (!fuente || fuente.id === c.id || c.inactiva || fuente.inactiva) return;
       const hasta = ap.hasta || hoy, start = parseISO(hasta), pares = [];
       for (let k = -3; k <= 18; k++) {
         const d = new Date(start.getFullYear(), start.getMonth() + k, 1);
@@ -1564,7 +1565,7 @@
       } else {
         const cs = S.cuentas.filter((c) => tipos[g].includes(c.tipo));
         total = money(suma(cs.map((c) => sal[c.id] || 0)));
-        cuerpo = grupoD('Cuentas', cs.map((c) => filaCtaD(c, sal[c.id] || 0)), 'No tienes cuentas de este tipo.');
+        cuerpo = grupoD('Cuentas', cs.filter((c) => !c.inactiva || Math.abs(sal[c.id] || 0) >= 0.005).map((c) => filaCtaD(c, sal[c.id] || 0)), 'No tienes cuentas de este tipo.');
       }
     } else if (k === 'cat') {
       const st = statsMes(ym), id = data.id;
@@ -1609,7 +1610,7 @@
     const rc = recordatorioCopia();
     if (rc) html += `<section class="card aviso"><span class="ic" style="--c:var(--c-orange)">${IC.caja}</span><div class="rt" style="flex:1 1 180px"><span class="t1" style="white-space:normal; font-weight:600">${rc.nunca ? 'Todavía no guardas una copia' : `Hace ${rc.dias} ${rc.dias === 1 ? 'día' : 'días'} que no guardas una copia`}</span><span class="t2" style="white-space:normal">Guárdala en iCloud Drive o donde prefieras, por si cambias o pierdes el teléfono.</span></div><div class="aviso-btns"><button class="btn small" type="button" data-act="guardar-copia">Guardar copia</button><button class="link sm" type="button" data-act="posponer-copia">Mañana</button></div></section>`;
 
-    S.cuentas.filter((c) => c.tipo === 'tarjeta' && c.autopago && c.autopago.pendiente).forEach((c) => {
+    S.cuentas.filter((c) => c.tipo === 'tarjeta' && !c.inactiva && c.autopago && c.autopago.pendiente).forEach((c) => {
       html += `<section class="card aviso"><span class="ic sq ic-color">${ICC.tarjeta}</span><div class="rt" style="flex:1 1 180px"><span class="t1" style="white-space:normal; font-weight:600">Pago automático de ${esc(c.nombre)} · ${fCorta(c.autopago.pendiente.venc)}</span><span class="t2" style="white-space:normal">No sé de cuánto fue el estado de cuenta del ${fCorta(c.autopago.pendiente.corte)}. Escribe el saldo de ese corte y lo registro.</span></div><div class="aviso-btns"><button class="btn small" type="button" data-act="editar-cuenta" data-id="${c.id}">Escribir saldo</button></div></section>`;
     });
     const pasos = [
@@ -1631,7 +1632,7 @@
         <dl class="kv"><div class="tap" data-act="desglose" data-k="ingreso"><dt>${etiquetaIngreso(d.st.ing >= d.ip.v && d.ip.fuente !== 'manual' ? { fuente: 'real' } : d.ip)}</dt><dd>${money(d.ingresoBase)}</dd></div><div class="tap" data-act="desglose" data-k="ahorro"><dt>${d.am.neto > 0.005 ? (d.am.neto >= d.ahPlan - 0.005 ? 'Ahorrado este mes' : `Para ahorro · llevas ${money(d.am.neto)}`) : 'Separado para ahorro'}</dt><dd>${menos(d.ah)}</dd></div><div class="tap" data-act="desglose" data-k="gastos"><dt>Ya gastaste</dt><dd>${menos(d.st.gas)}</dd></div>${d.pend > 0.005 ? `<div class="tap" data-act="desglose" data-k="prestamos"><dt>Préstamos por pagar</dt><dd>${menos(d.pend)}</dd></div>` : ''}${d.prog > 0.005 ? `<div class="tap" data-act="desglose" data-k="programados"><dt>Programados por venir</dt><dd>${menos(d.prog)}</dd></div>` : ''}</dl></section>`;
     }
 
-    const tjs = S.cuentas.map((c) => ({ c, e: estadoTarjeta(c) })).filter((x) => x.e).sort((a, b) => a.e.venc.localeCompare(b.e.venc));
+    const tjs = S.cuentas.filter((c) => !c.inactiva).map((c) => ({ c, e: estadoTarjeta(c) })).filter((x) => x.e).sort((a, b) => a.e.venc.localeCompare(b.e.venc));
     if (tjs.length) html += `<section class="section"><div class="sh"><h2>Pagos de tarjeta</h2></div><div class="group">${tjs.map(({ c, e }) => {
       const d = diasHasta(e.venc), urg = e.estado === 'vencida' ? 'red' : e.estado === 'pendiente' && d <= 3 ? 'orange' : e.estado === 'pagada' ? 'green' : 'orange';
       const sub = e.estado === 'pagada' ? `Pagada · próximo pago ${fCorta(e.venc)}` : e.estado === 'vencida' ? `Venció el ${fCorta(e.venc)}` : `${cuandoTxt(e.venc)}${e.abonado > 0.005 ? ` · abonaste ${money(e.abonado)} de ${money(e.total)}` : ''}`;
@@ -1672,7 +1673,7 @@
   let mesMov = ymHoy();
   const filtro = { cuenta: '', cat: '', q: '', estado: '' };
   function vMovimientos() {
-    const opsC = S.cuentas.filter((c) => c.tipo !== 'retiro').map((c) => `<option value="${c.id}" ${filtro.cuenta === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
+    const opsC = S.cuentas.filter((c) => c.tipo !== 'retiro').sort((a, b) => (a.inactiva ? 1 : 0) - (b.inactiva ? 1 : 0)).map((c) => `<option value="${c.id}" ${filtro.cuenta === c.id ? 'selected' : ''}>${esc(c.nombre)}${c.inactiva ? ' (inactiva)' : ''}</option>`).join('');
     const opsK = S.categorias.map((c) => `<option value="${c.id}" ${filtro.cat === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
     return `<button class="back" type="button" data-act="tab" data-v="cuentas">${IC.izq}Cuentas</button>` + encabezado('Todos los movimientos', '', `<button class="btn small tinted" type="button" data-act="programados">Programados${S.recurrentes.length ? ' · ' + S.recurrentes.length : ''}</button>${btnMas('nuevo-mov', 'Nuevo movimiento')}`) + mnav('mes-mov', mesMov) +
       `<div class="filters"><select id="f-cuenta" aria-label="Filtrar por cuenta"><option value="">Todas las cuentas</option>${opsC}</select><select id="f-cat" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option><option value="_sin" ${filtro.cat === '_sin' ? 'selected' : ''}>Sin categoría</option>${opsK}</select><select id="f-estado" aria-label="Filtrar por estado en el banco"><option value="">Posteados y pendientes</option><option value="pend" ${filtro.estado === 'pend' ? 'selected' : ''}>Solo pendientes</option><option value="post" ${filtro.estado === 'post' ? 'selected' : ''}>Solo posteados</option></select><input id="f-q" type="search" placeholder="Buscar" value="${esc(filtro.q)}" autocomplete="off"></div><div id="mov-lista" style="display:grid; gap:14px"></div>`;
@@ -1787,7 +1788,7 @@
   }
 
   // ================= Vista: Cuentas =================
-  let cuentaAbierta = null;
+  let cuentaAbierta = null, verInactivas = false;
   function abrirCuenta(id) {
     const c = cuenta(id); if (!c) return;
     if (c.tipo === 'retiro') { sheetCuenta(id); return; }
@@ -1994,9 +1995,9 @@
   }
   function vCuentaDet(c) {
     const v = saldos()[c.id], esT = c.tipo === 'tarjeta', t = TIPOS_CUENTA[c.tipo];
-    const otras = S.cuentas.filter((x) => x.tipo !== 'retiro').length > 1;
+    const otras = !c.inactiva && S.cuentas.filter((x) => x.tipo !== 'retiro' && !x.inactiva).length > 1;
     let html = `<button class="back" type="button" data-act="cuenta-volver">${IC.izq}Cuentas</button>`;
-    html += `<header class="vh"><div style="display:flex; align-items:center; gap:12px">${icCuenta(c)}<div><p class="eyebrow">${esc(t ? t.n : '')}</p><h1 class="lt">${esc(c.nombre)}</h1></div></div><div class="vh-act"><button class="btn small tinted" type="button" data-act="editar-cuenta" data-id="${c.id}">Editar</button></div></header>`;
+    html += `<header class="vh"><div style="display:flex; align-items:center; gap:12px">${icCuenta(c)}<div><p class="eyebrow">${esc(t ? t.n : '')}${c.inactiva ? ' · Inactiva' : ''}</p><h1 class="lt">${esc(c.nombre)}</h1></div></div><div class="vh-act"><button class="btn small tinted" type="button" data-act="editar-cuenta" data-id="${c.id}">Editar</button></div></header>`;
     let big, sub = '';
     if (esT) {
       const deuda = Math.max(0, -v), e = estadoTarjeta(c);
@@ -2009,16 +2010,17 @@
     } else {
       big = `<p class="k">Saldo</p><p class="big ${v < -0.005 ? 'neg' : ''}">${money(v)}</p>`;
     }
-    let btns = `<button class="btn small" type="button" data-act="nuevo-mov">${IC.plus.replace('<svg', '<svg style="width:18px;height:18px"')}Nuevo movimiento</button>`;
+    let btns = c.inactiva ? `<button class="btn small" type="button" data-act="reactivar-cuenta" data-id="${c.id}">Reactivar cuenta</button>` : `<button class="btn small" type="button" data-act="nuevo-mov">${IC.plus.replace('<svg', '<svg style="width:18px;height:18px"')}Nuevo movimiento</button>`;
     if (otras) {
       if (esT) { const e = estadoTarjeta(c); btns += `<button class="btn small tinted" type="button" data-act="transferir" data-hacia="${c.id}" data-monto="${e && e.porPagar > 0.005 ? e.porPagar.toFixed(2) : ''}">Pagar${e && e.porPagar > 0.005 ? ' ' + money(e.porPagar) : ''}</button>`; }
       else btns += `<button class="btn small tinted" type="button" data-act="transferir" data-desde="${c.id}">${IC.flechas.replace('<svg', '<svg style="width:18px;height:18px"')}Transferir</button>`;
     }
     const concMes = (c.conciliaciones || []).find((k) => k.f.slice(0, 7) === mesMov);
-    btns += concMes
+    if (concMes || !c.inactiva) btns += concMes
       ? `<button class="btn small" type="button" data-act="conciliado-ver" data-id="${c.id}" data-f="${concMes.f}" style="background:var(--c-green); color:#fff">${IC.candado.replace('<svg', '<svg style="width:16px;height:16px"')}Conciliado</button>`
       : `<button class="btn small tinted" type="button" data-act="cuadre" data-id="${c.id}">${IC.check.replace('<svg', '<svg style="width:16px;height:16px"')}${c.concBorrador ? 'Continuar conciliación' : 'Conciliar'}</button>`;
     if (c.conciliacion) sub += `<p class="sub" style="margin:0; display:flex; align-items:center; gap:5px"><span class="pos" style="display:inline-flex">${IC.candado.replace('<svg', '<svg style="width:15px;height:15px"')}</span>Conciliada hasta el ${fechaTxt(parseISO(c.conciliacion.f))}</p>`;
+    if (c.inactiva) sub += `<p class="sub" style="margin:0">Cuenta inactiva: no sale en tu lista de cuentas ni al registrar movimientos. Sus movimientos y saldos se conservan.</p>`;
     html += `<section class="hero">${big}${sub}<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px">${btns}</div></section>`;
     html += mnav('mes-mov', mesMov);
     html += `<div class="filters"><select id="f-estado" aria-label="Filtrar por estado en el banco"><option value="">Posteados y pendientes</option><option value="pend" ${filtro.estado === 'pend' ? 'selected' : ''}>Solo pendientes</option><option value="post" ${filtro.estado === 'post' ? 'selected' : ''}>Solo posteados</option></select><input id="f-q" type="search" placeholder="Buscar" value="${esc(filtro.q)}" autocomplete="off"></div><div id="mov-lista" style="display:grid; gap:14px"></div>`;
@@ -2032,17 +2034,21 @@
   function vCuentas() {
     if (cuentaAbierta) { const c = cuenta(cuentaAbierta); if (c && c.tipo !== 'retiro') return vCuentaDet(c); cuentaAbierta = null; }
     const sal = saldos(), pat = patrimonio(sal);
-    let html = encabezado('Cuentas', '', `${S.movimientos.length ? `<button class="icon-btn" type="button" data-act="todos-mov" data-foco="1" aria-label="Buscar movimientos">${IC.lupa}</button>` : ''}${S.cuentas.filter((c) => c.tipo !== 'retiro').length > 1 ? `<button class="btn small tinted" type="button" data-act="transferir">${IC.flechas.replace('<svg', '<svg style="width:18px;height:18px"')}Transferir</button>` : ''}${btnMas('nueva-cuenta', 'Nueva cuenta')}`);
+    let html = encabezado('Cuentas', '', `${S.movimientos.length ? `<button class="icon-btn" type="button" data-act="todos-mov" data-foco="1" aria-label="Buscar movimientos">${IC.lupa}</button>` : ''}${S.cuentas.filter((c) => c.tipo !== 'retiro' && !c.inactiva).length > 1 ? `<button class="btn small tinted" type="button" data-act="transferir">${IC.flechas.replace('<svg', '<svg style="width:18px;height:18px"')}Transferir</button>` : ''}${btnMas('nueva-cuenta', 'Nueva cuenta')}`);
     if (!S.cuentas.length) return html + `<div class="empty"><strong>Agrega tus cuentas</strong>Tu cuenta de cheques, de ahorro, el efectivo y tus tarjetas de crédito. Así sabes cuánto tienes y cuánto debes.<button class="btn small" type="button" data-act="nueva-cuenta">Agregar cuenta</button></div>`;
     const deudas = -pat.tarj + pat.prest;
     html += `<div class="stats"><div class="stat"><p class="k">Patrimonio neto</p><p class="v ${pat.neto < -0.005 ? 'neg' : ''}">${money(pat.neto)}</p></div><div class="stat"><p class="k">Tienes</p><p class="v">${money(pat.efectivo + pat.inv + pat.ret)}</p>${pat.ret ? `<p class="s">Incluye ${money(pat.ret)} de retiro</p>` : ''}</div><div class="stat"><p class="k">Debes</p><p class="v ${deudas > 0.005 ? 'neg' : ''}">${money(deudas)}</p><p class="s">Tarjetas y préstamos</p></div></div>`;
     const grupos = [['Bancos y efectivo', ['cheques', 'ahorro', 'efectivo']], ['Inversiones', ['inversion']], ['Retiro', ['retiro']], ['Tarjetas de crédito', ['tarjeta']]];
     grupos.forEach(([titulo, tipos]) => {
-      const cs = S.cuentas.filter((c) => tipos.includes(c.tipo));
+      const todas = S.cuentas.filter((c) => tipos.includes(c.tipo)), cs = todas.filter((c) => !c.inactiva);
       if (!cs.length) return;
-      const tot = suma(cs.map((c) => sal[c.id]));
+      const tot = suma(todas.map((c) => sal[c.id])); // el total incluye las inactivas para que cuadre con tu patrimonio
       html += `<section class="section"><div class="sh"><h2>${titulo}</h2><span class="muted" style="font-size:15px">${tipos[0] === 'tarjeta' ? 'Debes ' + moneyAbs(Math.min(0, tot)) : money(tot)}</span></div><div class="group">${cs.map((c) => filaCuenta(c, sal[c.id])).join('')}</div></section>`;
     });
+    const inact = S.cuentas.filter((c) => c.inactiva);
+    if (inact.length) {
+      html += `<section class="section"><div class="group"><button class="row plain" type="button" data-act="ver-inactivas" aria-expanded="${verInactivas}"><span class="rt"><span class="t1">Cuentas inactivas</span><span class="t2">${inact.length} ${inact.length === 1 ? 'cuenta' : 'cuentas'} · ${verInactivas ? 'toca para ocultarlas' : 'toca para verlas'}</span></span><span class="amt muted" style="font-size:20px">${verInactivas ? '−' : '+'}</span></button>${verInactivas ? inact.map((c) => filaCuenta(c, sal[c.id] || 0)).join('') : ''}</div></section>`;
+    }
     html += `<p class="note">Toca una cuenta para ver sus movimientos. Para cambiar su nombre, fechas o pago automático, entra y toca <b>Editar</b>. Para pagar una tarjeta, entra y toca <b>Pagar</b>, o usa <b>Transferir</b>. La lupa busca en los movimientos de todas tus cuentas. El pago baja tu cuenta de cheques y tu deuda al mismo tiempo, sin contarse como gasto otra vez.</p>`;
     return html;
   }
@@ -2052,8 +2058,9 @@
       const h = c.historial, u = h[h.length - 1], a = h[h.length - 2];
       const dif = u && a ? u.v - a.v : 0;
       const sub = u ? `Actualizado ${fCorta(u.f)}${a && Math.abs(dif) > 0.005 ? ` · ${dif > 0 ? 'subió' : 'bajó'} ${moneyAbs(dif)}` : ''}` : 'Toca para actualizar el saldo';
-      return `<button class="row" type="button" data-act="editar-cuenta" data-id="${c.id}">${icCuenta(c)}<span class="rt"><span class="t1">${esc(c.nombre)}</span><span class="t2">${sub}</span></span><span class="amt">${money(v)}</span></button>`;
+      return `<button class="row" type="button" data-act="editar-cuenta" data-id="${c.id}">${icCuenta(c)}<span class="rt"><span class="t1">${esc(c.nombre)}</span><span class="t2">${c.inactiva ? 'Inactiva · ' : ''}${sub}</span></span><span class="amt">${money(v)}</span></button>`;
     }
+    if (c.inactiva) return `<button class="row" type="button" data-act="abrir-cuenta" data-id="${c.id}">${icCuenta(c)}<span class="rt"><span class="t1">${esc(c.nombre)}</span><span class="t2">Inactiva · ${t.n}</span></span><span class="amt ${v < -0.005 ? 'neg' : ''}">${money(v)}</span></button>`;
     const pend = S.movimientos.filter((x) => !x.posteado && (x.cuentaId === c.id || x.cuentaDestinoId === c.id)).length;
     const pendTxt = pend ? ` · ${pend} ${pend === 1 ? 'pendiente' : 'pendientes'}` : '';
     if (c.tipo === 'tarjeta') {
@@ -2184,18 +2191,21 @@
 
   // ----- Movimiento -----
   function sheetMov(id, tipoIni, preset = {}) {
-    const CM = S.cuentas.filter((c) => c.tipo !== 'retiro');
+    const x0 = id ? S.movimientos.find((m) => m.id === id) : null;
+    const CM = S.cuentas.filter((c) => c.tipo !== 'retiro' && (!c.inactiva || (x0 && (x0.cuentaId === c.id || x0.cuentaDestinoId === c.id))));
     if (!CM.length) {
-      abrirSheet(`${cabeza('Nuevo movimiento', false)}<div class="empty" style="background:var(--sheet-card)"><strong>Primero agrega una cuenta</strong>Por ejemplo tu cuenta de cheques, el efectivo o tu tarjeta de crédito.<button class="btn small" type="button" data-act="nueva-cuenta">Agregar cuenta</button></div>`);
+      const hayInact = S.cuentas.some((c) => c.tipo !== 'retiro' && c.inactiva);
+      abrirSheet(`${cabeza('Nuevo movimiento', false)}<div class="empty" style="background:var(--sheet-card)">${hayInact ? '<strong>Todas tus cuentas están inactivas</strong>Reactiva una en Cuentas › Cuentas inactivas, o agrega una nueva.' : '<strong>Primero agrega una cuenta</strong>Por ejemplo tu cuenta de cheques, el efectivo o tu tarjeta de crédito.'}<button class="btn small" type="button" data-act="nueva-cuenta">Agregar cuenta</button></div>`);
       return;
     }
     const x = id ? S.movimientos.find((m) => m.id === id) : null;
     let tipo = x ? x.tipo : (['gasto', 'ingreso', 'transferencia', 'devolucion'].includes(tipoIni) ? tipoIni : 'gasto');
-    const opsCuenta = (sel) => CM.map((c) => `<option value="${c.id}" ${sel === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
+    const opsCuenta = (sel) => CM.map((c) => `<option value="${c.id}" ${sel === c.id ? 'selected' : ''}>${esc(c.nombre)}${c.inactiva ? ' (inactiva)' : ''}</option>`).join('');
     const noTarj = CM.find((c) => c.tipo === 'cheques') || CM.find((c) => c.tipo !== 'tarjeta') || CM[0];
-    let cuentaIni = x ? x.cuentaId : (preset.desde && cuenta(preset.desde) ? preset.desde : (filtro.cuenta && cuenta(filtro.cuenta) ? filtro.cuenta : noTarj.id));
+    const enCM = (cid) => !!cid && CM.some((c) => c.id === cid);
+    let cuentaIni = x ? x.cuentaId : (enCM(preset.desde) ? preset.desde : (enCM(filtro.cuenta) ? filtro.cuenta : noTarj.id));
     if (!x && preset.hacia && cuentaIni === preset.hacia) cuentaIni = (CM.find((c) => c.id !== preset.hacia && c.tipo !== 'tarjeta') || CM.find((c) => c.id !== preset.hacia) || noTarj).id;
-    const destIni = x && x.cuentaDestinoId ? x.cuentaDestinoId : (preset.hacia && cuenta(preset.hacia) ? preset.hacia : (CM.find((c) => c.id !== cuentaIni && c.tipo === 'tarjeta') || CM.find((c) => c.id !== cuentaIni) || CM[0]).id);
+    const destIni = x && x.cuentaDestinoId ? x.cuentaDestinoId : (enCM(preset.hacia) ? preset.hacia : (CM.find((c) => c.id !== cuentaIni && c.tipo === 'tarjeta') || CM.find((c) => c.id !== cuentaIni) || CM[0]).id);
     const lock = bloqueado(x) ? [x.conciliado ? [x.cuentaId, x.conciliadoEl] : null, x.conciliadoDest ? [x.cuentaDestinoId, x.conciliadoDestEl] : null].filter((p) => p && cuenta(p[0])).map(([cid, f]) => esc(cuenta(cid).nombre) + (f ? ' al ' + fechaTxt(parseISO(f)) : '')).join(' y ') || 'tu banco' : '';
     const notaIni = x ? x.nota : (preset.hacia && cuenta(preset.hacia) && cuenta(preset.hacia).tipo === 'tarjeta' ? 'Pago de ' + cuenta(preset.hacia).nombre : '');
     const b = abrirSheet(`<form id="form-mov" novalidate>${cabeza(x ? 'Editar movimiento' : 'Nuevo movimiento')}
@@ -2414,11 +2424,12 @@
     </div>`);
   }
   function sheetRec(id) {
-    const CM = S.cuentas.filter((c) => c.tipo !== 'retiro');
+    const r0 = id ? S.recurrentes.find((x) => x.id === id) : null;
+    const CM = S.cuentas.filter((c) => c.tipo !== 'retiro' && (!c.inactiva || (r0 && (r0.cuentaId === c.id || r0.cuentaDestinoId === c.id))));
     if (!CM.length) { sheetMov(null); return; }
-    const r = id ? S.recurrentes.find((x) => x.id === id) : null;
+    const r = r0;
     let tipo = r ? r.tipo : 'gasto';
-    const ops = (sel) => CM.map((c) => `<option value="${c.id}" ${sel === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
+    const ops = (sel) => CM.map((c) => `<option value="${c.id}" ${sel === c.id ? 'selected' : ''}>${esc(c.nombre)}${c.inactiva ? ' (inactiva)' : ''}</option>`).join('');
     const c0 = r ? r.cuentaId : (CM.find((c) => c.tipo === 'cheques') || CM[0]).id;
     const d0 = r && r.cuentaDestinoId ? r.cuentaDestinoId : (CM.find((c) => c.id !== c0 && c.tipo === 'tarjeta') || CM.find((c) => c.id !== c0) || CM[0]).id;
     const b = abrirSheet(`<form id="form-rec" novalidate>${cabeza(r ? 'Editar programado' : 'Programar movimiento')}<div style="display:grid; gap:18px">
@@ -2483,7 +2494,8 @@
     const actual = c ? sal[c.id] : 0;
     const efecto = c ? actual - c.saldoInicial : 0;
     const esRet = c && c.tipo === 'retiro';
-    const saldoLock = !!(c && !esRet && c.conciliacion); // candado: el saldo de una cuenta conciliada no se cambia a mano
+    const saldoLock = !!(c && !esRet && c.conciliacion);
+    const notaInactiva = c ? `<p class="note" style="margin-top:-6px">${c.inactiva ? 'Esta cuenta está <b>inactiva</b>: no sale en tu lista ni al registrar movimientos, pero conserva todo su historial. <b>Reactivar</b> la regresa a tu lista.' : '<b>Inactiva</b> la quita de tu lista y de las opciones al registrar movimientos, pero conserva sus movimientos, saldos y reportes; la puedes reactivar cuando quieras. <b>Eliminar</b> borra la cuenta y todos sus movimientos.'}</p>` : ''; // candado: el saldo de una cuenta conciliada no se cambia a mano
     const b = abrirSheet(`<form id="form-cta" novalidate>${cabeza(c ? (esRet ? 'Actualizar saldo' : 'Editar cuenta') : 'Nueva cuenta')}<div style="display:grid; gap:18px">
       ${c && c.autopago && c.autopago.pendiente ? `<p class="warn-box" style="margin:0">Para registrar el pago automático del ${fCorta(c.autopago.pendiente.venc)}, escribe abajo en «Saldo del último corte» el <b>statement balance</b> del corte del ${fCorta(c.autopago.pendiente.corte)} y toca Guardar.</p>` : ''}
       <div class="group">
@@ -2496,14 +2508,14 @@
         <div class="frow" id="row-lim"><label for="a-lim">Límite de crédito</label><input id="a-lim" class="money" type="text" inputmode="numeric" placeholder="0.00" autocomplete="off" value="${c && c.limite ? fmtNum(c.limite) : ''}"></div>
         <div class="frow" id="row-tasa"><label for="a-tasa">Tasa de interés anual (%)</label><input id="a-tasa" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${c && c.tasaTarjeta ? c.tasaTarjeta : ''}"></div>
         <div class="frow" id="row-min"><label for="a-min">Pago mínimo</label><input id="a-min" class="money" type="text" inputmode="numeric" placeholder="Automático" autocomplete="off" value="${c && c.pagoMinimo ? fmtNum(c.pagoMinimo) : ''}"></div>
-        <div class="frow" id="row-auto"><label for="a-auto">Pago automático</label><select id="a-auto"><option value="">No</option>${S.cuentas.filter((x) => x.tipo !== 'tarjeta' && x.tipo !== 'retiro').map((x) => `<option value="${x.id}" ${c && c.autopago && c.autopago.cuentaId === x.id ? 'selected' : ''}>Desde ${esc(x.nombre)}</option>`).join('')}</select></div>
+        <div class="frow" id="row-auto"><label for="a-auto">Pago automático</label><select id="a-auto"><option value="">No</option>${S.cuentas.filter((x) => x.tipo !== 'tarjeta' && x.tipo !== 'retiro' && (!x.inactiva || (c && c.autopago && c.autopago.cuentaId === x.id))).map((x) => `<option value="${x.id}" ${c && c.autopago && c.autopago.cuentaId === x.id ? 'selected' : ''}>Desde ${esc(x.nombre)}</option>`).join('')}</select></div>
       </div>
       ${saldoLock ? `<p class="lock-box">${IC.candado}<span>El saldo tiene candado porque la cuenta está conciliada hasta el ${fechaTxt(parseISO(c.conciliacion.f))}. Se corrige al conciliar el siguiente estado de cuenta.</span></p>` : ''}
       <p class="note" id="a-hint"></p>
       <p class="form-error" id="a-error" role="alert"></p>
       ${esRet && c.historial.length ? `<div style="display:grid; gap:8px"><p class="eyebrow" style="padding:0 16px">Últimas actualizaciones</p><div class="group">${c.historial.slice(-6).reverse().map((h, i, arr) => { const prev = arr[i + 1]; const d = prev ? h.v - prev.v : 0; return `<div class="row plain" style="cursor:default; min-height:48px"><span class="rt"><span class="t1">${esc(cap(fechaTxt(parseISO(h.f), { day: 'numeric', month: 'long', year: 'numeric' })))}</span></span><span class="amt">${money(h.v)}${prev && Math.abs(d) > 0.005 ? `<small class="${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '+' : '−'}${moneyAbs(d)}</small>` : ''}</span></div>`; }).join('')}</div></div>` : ''}
-      ${esRet ? '<div class="sheet-actions"><button class="btn block destructive" type="button" id="a-borrar">Eliminar cuenta</button></div>' : ''}
-      ${c && !esRet ? `<div class="sheet-actions">${S.cuentas.filter((x) => x.tipo !== 'retiro').length > 1 ? (c.tipo === 'tarjeta' ? (() => { const e = estadoTarjeta(c); return `<button class="btn block" type="button" data-act="transferir" data-hacia="${c.id}" data-monto="${e && e.porPagar > 0.005 ? e.porPagar.toFixed(2) : ''}">Pagar esta tarjeta${e && e.porPagar > 0.005 ? ' · ' + money(e.porPagar) : ''}</button>`; })() : `<button class="btn block" type="button" data-act="transferir" data-desde="${c.id}">Transferir desde esta cuenta</button>`) : ''}${vista === 'cuentas' && cuentaAbierta === c.id ? '' : '<button class="btn block tinted" type="button" id="a-ver">Ver movimientos de esta cuenta</button>'}<button class="btn block destructive" type="button" id="a-borrar">Eliminar cuenta</button></div>` : ''}
+      ${esRet ? `<div class="sheet-actions"><button class="btn block tinted" type="button" id="a-inactiva">${c.inactiva ? 'Reactivar cuenta' : 'Marcar como inactiva'}</button><button class="btn block destructive" type="button" id="a-borrar">Eliminar cuenta</button></div>${notaInactiva}` : ''}
+      ${c && !esRet ? `<div class="sheet-actions">${!c.inactiva && S.cuentas.filter((x) => x.tipo !== 'retiro' && !x.inactiva).length > 1 ? (c.tipo === 'tarjeta' ? (() => { const e = estadoTarjeta(c); return `<button class="btn block" type="button" data-act="transferir" data-hacia="${c.id}" data-monto="${e && e.porPagar > 0.005 ? e.porPagar.toFixed(2) : ''}">Pagar esta tarjeta${e && e.porPagar > 0.005 ? ' · ' + money(e.porPagar) : ''}</button>`; })() : `<button class="btn block" type="button" data-act="transferir" data-desde="${c.id}">Transferir desde esta cuenta</button>`) : ''}${vista === 'cuentas' && cuentaAbierta === c.id ? '' : '<button class="btn block tinted" type="button" id="a-ver">Ver movimientos de esta cuenta</button>'}<button class="btn block tinted" type="button" id="a-inactiva">${c.inactiva ? 'Reactivar cuenta' : 'Marcar como inactiva'}</button><button class="btn block destructive" type="button" id="a-borrar">Eliminar cuenta</button></div>${notaInactiva}` : ''}
     </div></form>`);
     const pintar = () => {
       const esT = $('#a-tipo', b).value === 'tarjeta', esR = $('#a-tipo', b).value === 'retiro';
@@ -2539,9 +2551,23 @@
     });
     if (c) {
       if ($('#a-ver', b)) $('#a-ver', b).addEventListener('click', () => abrirCuenta(c.id));
+      $('#a-inactiva', b).addEventListener('click', async () => {
+        if (c.inactiva) { reactivarCuenta(c.id); cerrarSheet(); return; }
+        const v = saldos()[c.id] || 0, avisos = [];
+        if (Math.abs(v) >= 0.005) avisos.push(`Todavía tiene ${c.tipo === 'tarjeta' ? (v < 0 ? 'una deuda de ' + moneyAbs(v) : 'un saldo a favor de ' + money(v)) : 'un saldo de ' + money(v)}, que se sigue contando en tu patrimonio.`);
+        const nr = S.recurrentes.filter((r) => r.cuentaId === c.id || r.cuentaDestinoId === c.id).length;
+        if (nr) avisos.push(`Tiene ${nr} ${nr === 1 ? 'movimiento programado que se seguirá' : 'movimientos programados que se seguirán'} registrando; si ya no ${nr === 1 ? 'lo' : 'los'} quieres, ${nr === 1 ? 'bórralo' : 'bórralos'} en Programados.`);
+        const ap = S.cuentas.filter((t) => t.tipo === 'tarjeta' && t.autopago && (t.id === c.id || t.autopago.cuentaId === c.id));
+        if (ap.length) avisos.push(`Se detiene el pago automático de ${ap.map((t) => t.nombre).join(', ')}.`);
+        if (!(await confirmar('¿Marcar como inactiva?', `«${c.nombre}» ya no saldrá en tu lista de cuentas ni al registrar movimientos. Sus movimientos y saldos anteriores no cambian y siguen en tus reportes. La puedes reactivar cuando quieras.${avisos.length ? '\n\n' + avisos.join('\n') : ''}`, 'Marcar inactiva', false))) return;
+        c.inactiva = true;
+        if (filtro.cuenta === c.id && !(vista === 'cuentas' && cuentaAbierta === c.id)) filtro.cuenta = '';
+        if (cuentaAbierta === c.id) { cuentaAbierta = null; filtro.cuenta = ''; filtro.q = ''; filtro.estado = ''; }
+        guardar(); cerrarSheet(); toast('Cuenta marcada como inactiva'); render();
+      });
       $('#a-borrar', b).addEventListener('click', async () => {
         const n = S.movimientos.filter((m) => m.cuentaId === c.id || m.cuentaDestinoId === c.id).length;
-        if (!(await confirmar('¿Eliminar cuenta?', n ? `También se borrarán sus ${n} movimientos.` : 'La cuenta no tiene movimientos.'))) return;
+        if (!(await confirmar('¿Eliminar cuenta?', (n ? `También se borrarán sus ${n} movimientos y cambiarán tus saldos y reportes anteriores.` : 'La cuenta no tiene movimientos.') + (n && !c.inactiva ? ' Si solo ya no la usas, mejor márcala como inactiva.' : '')))) return;
         S.cuentas = S.cuentas.filter((x) => x.id !== c.id);
         S.movimientos = S.movimientos.filter((m) => m.cuentaId !== c.id && m.cuentaDestinoId !== c.id);
         S.recurrentes = S.recurrentes.filter((r) => r.cuentaId !== c.id && r.cuentaDestinoId !== c.id);
@@ -2549,6 +2575,15 @@
         guardar(); cerrarSheet(); toast('Cuenta eliminada'); render();
       });
     }
+  }
+
+  function reactivarCuenta(id) {
+    const c = cuenta(id); if (!c || !c.inactiva) return;
+    c.inactiva = false;
+    // El pago automático sigue desde hoy: no se cobran de golpe los meses en que estuvo inactiva
+    const ayer = isoDe(new Date(parseISO(hoyISO()) - 864e5));
+    S.cuentas.forEach((t) => { if (t.tipo === 'tarjeta' && t.autopago && (t.id === id || t.autopago.cuentaId === id) && (!t.autopago.hasta || t.autopago.hasta < ayer)) { t.autopago.hasta = ayer; t.autopago.pendiente = null; } });
+    guardar(); toast('Cuenta reactivada'); render();
   }
 
   // ----- Categoría -----
@@ -2714,7 +2749,7 @@
           : { e: 'no', corto: 'Sin conciliar', t: 'Sin conciliar en este periodo · última conciliación: ' + fRep(ult.f) })
         : (['cheques', 'ahorro', 'tarjeta'].includes(c.tipo) ? { e: 'no', corto: 'Sin conciliar', t: 'Sin conciliar' } : null);
       return { c, apertura, cierre: run, movs, conc };
-    });
+    }).filter((a) => !a.c.inactiva || a.movs.length || Math.abs(a.apertura) >= 0.005 || Math.abs(a.cierre) >= 0.005); // una cuenta inactiva solo sale si tuvo algo en el periodo
     return { tipo, per, ini, fin, titulo, ing, gas, porCat, patIni: patrimonioEn(antes), patFin: patrimonioEn(fin), cuentas };
   }
   const signo$ = (v) => (v < -0.005 ? '−' : '') + fmtNum(Math.abs(v));
@@ -2733,7 +2768,7 @@
     }
     if (cats.length) h += `<h2>Gastos por categoría</h2><table><thead><tr><th>Categoría</th><th class="num">Monto</th></tr></thead><tbody>${cats.map((c) => `<tr><td>${esc(c.n)}</td><td class="num">${signo$(c.v)}</td></tr>`).join('')}</tbody></table>`;
     d.cuentas.forEach((a) => {
-      h += `<h2>${esc(a.c.nombre)} · ${esc(TIPOS_CUENTA[a.c.tipo].n)}</h2>`;
+      h += `<h2>${esc(a.c.nombre)} · ${esc(TIPOS_CUENTA[a.c.tipo].n)}${a.c.inactiva ? ' (inactiva)' : ''}</h2>`;
       if (a.conc) h += `<p class="rep-conc ${a.conc.e}">${a.conc.e === 'no' ? '' : IC.candado.replace('<svg', '<svg style="width:13px;height:13px;vertical-align:-2px;margin-right:4px"')}${esc(a.conc.t)}</p>`;
       h += `<table><thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th class="num">Monto</th><th class="num">Saldo</th></tr></thead><tbody>`;
       h += `<tr class="op"><td></td><td>Saldo inicial</td><td></td><td class="num"></td><td class="num">${signo$(a.apertura)}</td></tr>`;
@@ -2809,7 +2844,7 @@
     const encTabla = () => { T(cF, 'Fecha', 8.5, true); T(cD, 'Descripción', 8.5, true); T(cC, 'Categoría', 8.5, true); TR(mR, 'Monto', 8.5, true); TR(sR, 'Saldo', 8.5, true); y -= 3; linea(cF, y, X1, y, 0.5); y -= 12; };
     d.cuentas.forEach((a) => {
       if (y < M + 56) nueva();
-      seccion(a.c.nombre + ' - ' + TIPOS_CUENTA[a.c.tipo].n);
+      seccion(a.c.nombre + ' - ' + TIPOS_CUENTA[a.c.tipo].n + (a.c.inactiva ? ' (inactiva)' : ''));
       if (a.conc) { const col = colorConc(a.conc.e); if (a.conc.e !== 'no') candado(cF, col); T(a.conc.e === 'no' ? cF : cF + 12, fitPDF(a.conc.t, X1 - cF - 12, 9), 9, a.conc.e === 'ok', col); y -= 16; }
       encTabla();
       const fila = (fecha, desc, catn, monto, saldo, conc) => {
@@ -2947,7 +2982,7 @@
   function eventosPago(diasAdelante = 120) {
     const hoy = hoyISO(), lim = isoDe(new Date(parseISO(hoy).getTime() + diasAdelante * 864e5)), ev = [];
     S.cuentas.forEach((c) => {
-      if (c.tipo !== 'tarjeta' || !c.diaPago) return;
+      if (c.tipo !== 'tarjeta' || !c.diaPago || c.inactiva) return;
       const e = estadoTarjeta(c), auto = !!(c.autopago && c.autopago.cuentaId);
       let f = e && e.venc >= hoy ? e.venc : diaDespues(c.diaPago, isoDe(new Date(parseISO(hoy) - 864e5)));
       for (let k = 0; k < 8 && f <= lim; k++) {
@@ -3298,6 +3333,8 @@
     'abrir-cuenta': (t) => abrirCuenta(t.dataset.id),
     'cuadre': (t) => sheetCuadre(t.dataset.id),
     'conciliado-ver': (t) => sheetConciliado(t.dataset.id, t.dataset.f),
+    'ver-inactivas': () => { verInactivas = !verInactivas; render(); },
+    'reactivar-cuenta': (t) => reactivarCuenta(t.dataset.id),
     'cuenta-volver': () => { cuentaAbierta = null; filtro.cuenta = ''; filtro.q = ''; filtro.estado = ''; render(); window.scrollTo(0, 0); },
     'todos-mov': (t) => { cerrarSheet(); cuentaAbierta = null; filtro.cuenta = ''; filtro.cat = ''; filtro.q = ''; filtro.estado = ''; mesMov = ymHoy(); ir('movimientos'); if (t.dataset.foco) setTimeout(() => { const q = $("#f-q"); if (q && vista === "movimientos") q.focus(); }, 60); },
     'programados': () => sheetProgramados(), 'nuevo-rec': () => sheetRec(null), 'editar-rec': (t) => sheetRec(t.dataset.id),
