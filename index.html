@@ -1042,6 +1042,9 @@
   }
   const partesDe = (x) => (x.partes && x.partes.length >= 2 ? x.partes : [{ categoriaId: x.categoriaId, monto: x.monto }]);
   const tieneCat = (x, id) => partesDe(x).some((p) => (id === '_g' || id === '_sin' ? !p.categoriaId : p.categoriaId === id));
+  // Categorías en orden alfabético para las listas para elegir (sin importar mayúsculas ni acentos)
+  const ordenAlfa = new Intl.Collator('es', { sensitivity: 'base', numeric: true });
+  const catsAlfa = (lista) => lista.slice().sort((a, b) => ordenAlfa.compare(a.nombre, b.nombre));
   const nombrePartes = (x) => partesDe(x).map((p) => { const c = cat(p.categoriaId); return c ? c.nombre : 'Sin categoría'; }).join(', ');
   function statsMes(ym) {
     let ing = 0, gas = 0; const porCat = {};
@@ -1775,7 +1778,7 @@
   const filtro = { cuenta: '', cat: '', q: '', estado: '' };
   function vMovimientos() {
     const opsC = S.cuentas.filter((c) => c.tipo !== 'retiro').sort((a, b) => (a.inactiva ? 1 : 0) - (b.inactiva ? 1 : 0)).map((c) => `<option value="${c.id}" ${filtro.cuenta === c.id ? 'selected' : ''}>${esc(c.nombre)}${c.inactiva ? ' (inactiva)' : ''}</option>`).join('');
-    const opsK = S.categorias.map((c) => `<option value="${c.id}" ${filtro.cat === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
+    const opsK = catsAlfa(S.categorias).map((c) => `<option value="${c.id}" ${filtro.cat === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
     return `<button class="back" type="button" data-act="tab" data-v="cuentas">${IC.izq}Cuentas</button>` + encabezado('Todos los movimientos', '', `<button class="btn small tinted" type="button" data-act="programados">Programados${S.recurrentes.length ? ' · ' + S.recurrentes.length : ''}</button>${btnMas('nuevo-mov', 'Nuevo movimiento')}`) + mnav('mes-mov', mesMov) +
       `<div class="filters"><select id="f-cuenta" aria-label="Filtrar por cuenta"><option value="">Todas las cuentas</option>${opsC}</select><select id="f-cat" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option><option value="_sin" ${filtro.cat === '_sin' ? 'selected' : ''}>Sin categoría</option>${opsK}</select><select id="f-estado" aria-label="Filtrar por estado en el banco"><option value="">Posteados y pendientes</option><option value="pend" ${filtro.estado === 'pend' ? 'selected' : ''}>Solo pendientes</option><option value="post" ${filtro.estado === 'post' ? 'selected' : ''}>Solo posteados</option></select><input id="f-q" type="search" placeholder="Buscar" value="${esc(filtro.q)}" autocomplete="off"></div><div id="mov-lista" style="display:grid; gap:14px"></div>`;
   }
@@ -2340,7 +2343,7 @@
       $('#l-cuenta', b).textContent = tipo === 'transferencia' ? 'Desde' : tipo === 'ingreso' ? 'A la cuenta' : tipo === 'devolucion' ? 'Regresa a' : 'Pagado con';
       const tc = tipo === 'ingreso' ? 'ingreso' : 'gasto';
       const sel = forzar || (x && x.tipo === tipo ? x.categoriaId : $('#m-cat', b).value);
-      const lista = S.categorias.filter((c) => c.tipo === tc);
+      const lista = catsAlfa(S.categorias.filter((c) => c.tipo === tc));
       $('#m-cat', b).innerHTML = '<option value="">Sin categoría</option>' + lista.map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('') + '<option value="__nueva">+ Nueva categoría…</option>';
       $('#m-cat', b).value = lista.some((c) => c.id === sel) ? sel : (lista[0] ? lista[0].id : '');
       { const rr = $('#m-rep', b); if (rr) { rr.closest('.frow').hidden = tipo === 'devolucion'; if (tipo === 'devolucion') rr.value = ''; } }
@@ -2364,7 +2367,7 @@
     conCatNueva(b, '#m-cat', () => tipo, pintar);
     // ----- Dividir en varias categorías -----
     let div = x && x.partes ? x.partes.map((p) => ({ ...p })) : null;
-    const opsCatDiv = (sel) => { const tc = tipo === 'ingreso' ? 'ingreso' : 'gasto'; return '<option value="">Sin categoría</option>' + S.categorias.filter((c) => c.tipo === tc && c.id !== CAT_PREST).map((c) => `<option value="${c.id}" ${sel === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join(''); };
+    const opsCatDiv = (sel) => { const tc = tipo === 'ingreso' ? 'ingreso' : 'gasto'; return '<option value="">Sin categoría</option>' + catsAlfa(S.categorias.filter((c) => c.tipo === tc && c.id !== CAT_PREST)).map((c) => `<option value="${c.id}" ${sel === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join(''); };
     const totalMov = () => { const v = parseMonto($('#m-monto', b).value); return v > 0 ? Math.round(v * 100) / 100 : 0; };
     const leerDiv = () => { const filas = [...b.querySelectorAll('#div-lista .div-row')]; return filas.map((f, i) => ({ categoriaId: f.querySelector('.d-cat').value || null, monto: i === 0 ? null : (parseMonto(f.querySelector('.d-monto').value) || 0) })); };
     const resto = () => { const ps = leerDiv(); return Math.round((totalMov() - ps.slice(1).reduce((a, p) => a + p.monto, 0)) * 100) / 100; };
@@ -2577,7 +2580,7 @@
       $('#rr-dest', b).hidden = tipo !== 'transferencia';
       $('#rr-cat', b).hidden = tipo === 'transferencia';
       $('#rl-cuenta', b).textContent = tipo === 'transferencia' ? 'Desde' : tipo === 'ingreso' ? 'A la cuenta' : 'Pagado con';
-      const tc = tipo === 'ingreso' ? 'ingreso' : 'gasto', sel = forzar || (r && r.tipo === tipo ? r.categoriaId : $('#r-cat', b).value), lista = S.categorias.filter((c) => c.tipo === tc);
+      const tc = tipo === 'ingreso' ? 'ingreso' : 'gasto', sel = forzar || (r && r.tipo === tipo ? r.categoriaId : $('#r-cat', b).value), lista = catsAlfa(S.categorias.filter((c) => c.tipo === tc));
       $('#r-cat', b).innerHTML = '<option value="">Sin categoría</option>' + lista.map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('') + '<option value="__nueva">+ Nueva categoría…</option>';
       $('#r-cat', b).value = lista.some((c) => c.id === sel) ? sel : (lista[0] ? lista[0].id : '');
       const ini = $('#r-ini', b).value, auto = $('#r-auto', b).checked;
