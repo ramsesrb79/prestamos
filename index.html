@@ -1931,14 +1931,14 @@
     return pend + '-' + pad(Math.min(dia, diasDelMes(pend)));
   }
   // ¿La cuenta está conciliada al día? Cuenta los estados de cuenta que ya cerraron después de la última conciliación
-  const TIPOS_CONC = ['cheques', 'ahorro', 'tarjeta'];
+  const TIPOS_CONC = ['cheques', 'ahorro', 'tarjeta', 'inversion', 'efectivo']; // el efectivo solo si alguna vez lo conciliaste
   function cierreTras(c, k) {
     const ym = addMes(c.conciliacion.f.slice(0, 7), k), ult = parseISO(c.conciliacion.f);
     const dia = c.tipo === 'tarjeta' && c.diaCorte ? c.diaCorte : (ult.getDate() === diasDelMes(c.conciliacion.f.slice(0, 7)) ? 31 : ult.getDate());
     return ym + '-' + pad(Math.min(dia, diasDelMes(ym)));
   }
   function estadoConc(c) {
-    if (!c || c.inactiva || !TIPOS_CONC.includes(c.tipo)) return null;
+    if (!c || c.inactiva || !TIPOS_CONC.includes(c.tipo) || (c.tipo === 'efectivo' && !c.conciliacion)) return null;
     if (!c.conciliacion) return { e: 'nunca' };
     const hoy = hoyISO(); let n = 0;
     while (n < 36 && cierreTras(c, n + 1) < hoy) n++;
