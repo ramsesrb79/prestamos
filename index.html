@@ -142,6 +142,11 @@
   .rt { display: grid; gap: 1px; min-width: 0; flex: 1; }
   .t1 { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .t2 { font-size: 14px; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t3 { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 500; margin-top: 2px; }
+  .t3 .cdot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; position: static; }
+  .conc-ok { color: var(--c-green); } .conc-pend { color: var(--c-orange); } .conc-no { color: var(--label-3); }
+  .conc-resumen { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 14px 4px 0; font-size: 14px; color: var(--label-2); }
+  .conc-resumen svg { color: var(--label-3); } .conc-resumen b { font-weight: 600; }
   .amt { margin-left: auto; font-weight: 500; white-space: nowrap; text-align: right; }
   .amt small { display: block; font-size: 12px; font-weight: 400; color: var(--label-2); }
   .pos { color: var(--pos); }
@@ -1925,6 +1930,28 @@
     const dia = c.tipo === 'tarjeta' && c.diaCorte ? c.diaCorte : (finMes ? 31 : ult.getDate());
     return pend + '-' + pad(Math.min(dia, diasDelMes(pend)));
   }
+  // ¿La cuenta está conciliada al día? Cuenta los estados de cuenta que ya cerraron después de la última conciliación
+  const TIPOS_CONC = ['cheques', 'ahorro', 'tarjeta'];
+  function cierreTras(c, k) {
+    const ym = addMes(c.conciliacion.f.slice(0, 7), k), ult = parseISO(c.conciliacion.f);
+    const dia = c.tipo === 'tarjeta' && c.diaCorte ? c.diaCorte : (ult.getDate() === diasDelMes(c.conciliacion.f.slice(0, 7)) ? 31 : ult.getDate());
+    return ym + '-' + pad(Math.min(dia, diasDelMes(ym)));
+  }
+  function estadoConc(c) {
+    if (!c || c.inactiva || !TIPOS_CONC.includes(c.tipo)) return null;
+    if (!c.conciliacion) return { e: 'nunca' };
+    const hoy = hoyISO(); let n = 0;
+    while (n < 36 && cierreTras(c, n + 1) < hoy) n++;
+    return n ? { e: 'pend', n, mes: cierreTras(c, 1).slice(0, 7) } : { e: 'ok', f: c.conciliacion.f };
+  }
+  function lineaConc(c) {
+    const st = estadoConc(c); if (!st) return '';
+    const ic = IC.candado.replace('<svg', '<svg style="width:13px;height:13px;flex:none"');
+    if (st.e === 'ok') return `<span class="t3 conc-ok">${ic}Conciliada al ${fechaTxt(parseISO(st.f))}</span>`;
+    if (st.e === 'nunca') return '<span class="t3 conc-no"><i class="cdot"></i>Sin conciliar</span>';
+    const m = mesTexto(st.mes, hoyISO());
+    return `<span class="t3 conc-pend"><i class="cdot"></i>${st.n === 1 ? `Falta conciliar ${m}` : `Faltan ${st.n} meses por conciliar, desde ${m}`}</span>`;
+  }
   const mesTexto = (ym, ref) => { const t = nombreMes(ym).toLowerCase(); return ref && ref.slice(0, 4) === ym.slice(0, 4) ? t.replace(/ de \d{4}$/, '') : t; };
   function desdeSugerido(c, hasta) {
     if (c.conciliacion) return sumaDias(c.conciliacion.f, 1);
@@ -2156,6 +2183,11 @@
     if (!S.cuentas.length) return html + `<div class="empty"><strong>Agrega tus cuentas</strong>Tu cuenta de cheques, de ahorro, el efectivo y tus tarjetas de crédito. Así sabes cuánto tienes y cuánto debes.<button class="btn small" type="button" data-act="nueva-cuenta">Agregar cuenta</button></div>`;
     const deudas = -pat.tarj + pat.prest;
     html += `<div class="stats"><div class="stat"><p class="k">Patrimonio neto</p><p class="v ${pat.neto < -0.005 ? 'neg' : ''}">${money(pat.neto)}</p></div><div class="stat"><p class="k">Tienes</p><p class="v">${money(pat.efectivo + pat.inv + pat.ret)}</p>${pat.ret ? `<p class="s">Incluye ${money(pat.ret)} de retiro</p>` : ''}</div><div class="stat"><p class="k">Debes</p><p class="v ${deudas > 0.005 ? 'neg' : ''}">${money(deudas)}</p><p class="s">Tarjetas y préstamos</p></div></div>`;
+    const ests = S.cuentas.map(estadoConc).filter(Boolean);
+    if (ests.length) {
+      const k = (e) => ests.filter((x) => x.e === e).length, ok = k('ok'), pe = k('pend'), nu = k('nunca');
+      html += `<p class="conc-resumen">${IC.candado.replace('<svg', '<svg style="width:15px;height:15px;flex:none"')}<span>Conciliación:</span>${ok ? `<b class="conc-ok">${ok} al día</b>` : ''}${pe ? `<b class="conc-pend">${pe} por conciliar</b>` : ''}${nu ? `<b class="conc-no">${nu} sin conciliar</b>` : ''}</p>`;
+    }
     const grupos = [['Bancos y efectivo', ['cheques', 'ahorro', 'efectivo']], ['Inversiones', ['inversion']], ['Retiro', ['retiro']], ['Tarjetas de crédito', ['tarjeta']]];
     grupos.forEach(([titulo, tipos]) => {
       const todas = S.cuentas.filter((c) => tipos.includes(c.tipo)), cs = todas.filter((c) => !c.inactiva);
@@ -2184,9 +2216,9 @@
     if (c.tipo === 'tarjeta') {
       const deuda = Math.max(0, -v), uso = c.limite > 0 ? deuda / c.limite : 0;
       const col = uso > 0.7 ? 'red' : uso > 0.3 ? 'orange' : 'green';
-      return `<button class="row" type="button" data-act="abrir-cuenta" data-id="${c.id}">${icCuenta(c)}<span class="rt" style="gap:5px"><span class="t1">${esc(c.nombre)}</span><span class="t2">${c.limite > 0 ? `Usas ${Math.round(uso * 100)}% de ${money(c.limite)}` : 'Tarjeta de crédito'}${pendTxt}</span>${c.limite > 0 ? `<span class="bar" style="--c:var(--c-${col})"><i style="width:${Math.min(100, uso * 100).toFixed(1)}%"></i></span>` : ''}${(() => { const e = estadoTarjeta(c); if (!e) return ''; const t = textoTarjeta(e); return `<span class="t2 ${t.c === 'neg' ? 'neg' : t.c === 'pos' ? 'pos' : ''}" style="white-space:normal${t.c === 'warn' ? ';color:var(--c-orange);font-weight:600' : ''}">${esc(t.t)}</span>`; })()}</span><span class="amt ${deuda > 0.005 ? 'neg' : ''}">${v > 0.005 ? money(v) : moneyAbs(deuda)}<small>${v > 0.005 ? 'a favor' : c.diaPago ? 'deuda total' : 'por pagar'}</small></span></button>`;
+      return `<button class="row" type="button" data-act="abrir-cuenta" data-id="${c.id}">${icCuenta(c)}<span class="rt" style="gap:5px"><span class="t1">${esc(c.nombre)}</span><span class="t2">${c.limite > 0 ? `Usas ${Math.round(uso * 100)}% de ${money(c.limite)}` : 'Tarjeta de crédito'}${pendTxt}</span>${lineaConc(c)}${c.limite > 0 ? `<span class="bar" style="--c:var(--c-${col})"><i style="width:${Math.min(100, uso * 100).toFixed(1)}%"></i></span>` : ''}${(() => { const e = estadoTarjeta(c); if (!e) return ''; const t = textoTarjeta(e); return `<span class="t2 ${t.c === 'neg' ? 'neg' : t.c === 'pos' ? 'pos' : ''}" style="white-space:normal${t.c === 'warn' ? ';color:var(--c-orange);font-weight:600' : ''}">${esc(t.t)}</span>`; })()}</span><span class="amt ${deuda > 0.005 ? 'neg' : ''}">${v > 0.005 ? money(v) : moneyAbs(deuda)}<small>${v > 0.005 ? 'a favor' : c.diaPago ? 'deuda total' : 'por pagar'}</small></span></button>`;
     }
-    return `<button class="row" type="button" data-act="abrir-cuenta" data-id="${c.id}">${icCuenta(c)}<span class="rt"><span class="t1">${esc(c.nombre)}</span><span class="t2">${t.n}${pendTxt}</span></span><span class="amt ${v < -0.005 ? 'neg' : ''}">${money(v)}</span></button>`;
+    return `<button class="row" type="button" data-act="abrir-cuenta" data-id="${c.id}">${icCuenta(c)}<span class="rt"><span class="t1">${esc(c.nombre)}</span><span class="t2">${t.n}${pendTxt}</span>${lineaConc(c)}</span><span class="amt ${v < -0.005 ? 'neg' : ''}">${money(v)}</span></button>`;
   }
 
   // ================= Vista: Préstamos =================
