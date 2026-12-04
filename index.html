@@ -1915,6 +1915,17 @@
     const d = parseISO(hoy); return isoDe(new Date(d.getFullYear(), d.getMonth(), 0)); // último día del mes pasado
   }
   const sumaDias = (iso, n) => { const d = parseISO(iso); return isoDe(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
+  // Conciliación en orden: el siguiente estado de cuenta tiene que cerrar a más tardar en el mes que sigue a la última conciliación
+  const mesPendienteConc = (c) => (c.conciliacion ? addMes(c.conciliacion.f.slice(0, 7), 1) : null);
+  function siguienteCierre(c) {
+    const pend = mesPendienteConc(c), sug = cierreSugerido(c);
+    if (!pend) return sug;
+    if (sug > c.conciliacion.f && sug.slice(0, 7) <= pend) return sug;
+    const ult = parseISO(c.conciliacion.f), finMes = ult.getDate() === diasDelMes(c.conciliacion.f.slice(0, 7));
+    const dia = c.tipo === 'tarjeta' && c.diaCorte ? c.diaCorte : (finMes ? 31 : ult.getDate());
+    return pend + '-' + pad(Math.min(dia, diasDelMes(pend)));
+  }
+  const mesTexto = (ym, ref) => { const t = nombreMes(ym).toLowerCase(); return ref && ref.slice(0, 4) === ym.slice(0, 4) ? t.replace(/ de \d{4}$/, '') : t; };
   function desdeSugerido(c, hasta) {
     if (c.conciliacion) return sumaDias(c.conciliacion.f, 1);
     if (c.tipo === 'tarjeta' && c.diaCorte) return sumaDias(diaEnOAntes(c.diaCorte, sumaDias(hasta, -1)), 1);
@@ -1926,10 +1937,10 @@
     const c = cuenta(id); if (!c) return;
     const esT = c.tipo === 'tarjeta';
     const bor = c.concBorrador;
-    const listo = bor && bor.desde && bor.vi != null;
+    const listo = bor && bor.desde && bor.vi != null && !(c.conciliacion && bor.f.slice(0, 7) > mesPendienteConc(c));
     const ver = (v) => (esT ? (v <= 0.005 ? moneyAbs(v) : money(v) + ' a favor') : money(v)); // saldo con signo → texto
     if (!listo || paso === 1) {
-      const hasta0 = bor ? bor.f : cierreSugerido(c);
+      const hasta0 = bor ? bor.f : siguienteCierre(c);
       const desde0 = c.conciliacion ? sumaDias(c.conciliacion.f, 1) : (bor && bor.desde ? bor.desde : desdeSugerido(c, hasta0));
       const vi0 = c.conciliacion ? c.conciliacion.v : (bor && bor.vi != null ? bor.vi : null);
       const vf0 = bor ? bor.v : null;
@@ -1982,6 +1993,7 @@
         if (!c.conciliacion && isNaN(viTxt)) return err(esT ? 'Escribe el saldo anterior del estado de cuenta.' : 'Escribe el saldo inicial del estado de cuenta.');
         if (isNaN(vf)) return err(esT ? 'Escribe el saldo nuevo del estado de cuenta.' : 'Escribe el saldo final del estado de cuenta.');
         if (c.conciliacion && hasta <= c.conciliacion.f) return err(`Esta cuenta ya está conciliada al ${fCorta(c.conciliacion.f)}. Usa un estado de cuenta más reciente.`);
+        if (c.conciliacion && hasta.slice(0, 7) > mesPendienteConc(c)) return err(`Primero concilia ${mesTexto(mesPendienteConc(c))}: tu última conciliación es del ${fechaTxt(parseISO(c.conciliacion.f))} y no se puede saltar un mes. Usa el estado de cuenta que cierra en ${mesTexto(mesPendienteConc(c))}.`);
         const neg = $('#cq-neg', b) && $('#cq-neg', b).checked;
         const vi = c.conciliacion ? c.conciliacion.v : (esT ? -Math.abs(viTxt) : Math.abs(viTxt));
         const v = esT ? -Math.abs(vf) : (neg ? -Math.abs(vf) : Math.abs(vf));
@@ -2121,9 +2133,10 @@
       else btns += `<button class="btn small tinted" type="button" data-act="transferir" data-desde="${c.id}">${IC.flechas.replace('<svg', '<svg style="width:18px;height:18px"')}Transferir</button>`;
     }
     const concMes = (c.conciliaciones || []).find((k) => k.f.slice(0, 7) === mesMov);
-    if (concMes || !c.inactiva) btns += concMes
-      ? `<button class="btn small" type="button" data-act="conciliado-ver" data-id="${c.id}" data-f="${concMes.f}" style="background:var(--c-green); color:#fff">${IC.candado.replace('<svg', '<svg style="width:16px;height:16px"')}Conciliado</button>`
-      : `<button class="btn small tinted" type="button" data-act="cuadre" data-id="${c.id}">${IC.check.replace('<svg', '<svg style="width:16px;height:16px"')}${c.concBorrador ? 'Continuar conciliación' : 'Conciliar'}</button>`;
+    const pendConc = mesPendienteConc(c);
+    if (concMes) btns += `<button class="btn small" type="button" data-act="conciliado-ver" data-id="${c.id}" data-f="${concMes.f}" style="background:var(--c-green); color:#fff">${IC.candado.replace('<svg', '<svg style="width:16px;height:16px"')}Conciliado</button>`;
+    else if (!c.inactiva && pendConc && mesMov > pendConc) btns += `<button class="btn small" type="button" data-act="ir-mes-conc" data-ym="${pendConc}" style="background:var(--fill); color:var(--label-2)">${IC.candado.replace('<svg', '<svg style="width:16px;height:16px; opacity:.6"')}Primero concilia ${esc(mesTexto(pendConc, mesMov))}</button>`;
+    else if (!c.inactiva && (!pendConc || mesMov === pendConc || c.concBorrador)) btns += `<button class="btn small tinted" type="button" data-act="cuadre" data-id="${c.id}">${IC.check.replace('<svg', '<svg style="width:16px;height:16px"')}${c.concBorrador ? 'Continuar conciliación' : 'Conciliar'}</button>`;
     if (c.conciliacion) sub += `<p class="sub" style="margin:0; display:flex; align-items:center; gap:5px"><span class="pos" style="display:inline-flex">${IC.candado.replace('<svg', '<svg style="width:15px;height:15px"')}</span>Conciliada hasta el ${fechaTxt(parseISO(c.conciliacion.f))}</p>`;
     if (c.inactiva) sub += `<p class="sub" style="margin:0">Cuenta inactiva: no sale en tu lista de cuentas ni al registrar movimientos. Sus movimientos y saldos se conservan.</p>`;
     html += `<section class="hero">${big}${sub}<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px">${btns}</div></section>`;
@@ -3458,6 +3471,7 @@
     'cuadre': (t) => sheetCuadre(t.dataset.id),
     'conciliado-ver': (t) => sheetConciliado(t.dataset.id, t.dataset.f),
     'comparar-anios': () => sheetCompararAnios(),
+    'ir-mes-conc': (t) => { mesMov = t.dataset.ym; render(); },
     'ver-inactivas': () => { verInactivas = !verInactivas; render(); },
     'reactivar-cuenta': (t) => reactivarCuenta(t.dataset.id),
     'cuenta-volver': () => { cuentaAbierta = null; filtro.cuenta = ''; filtro.q = ''; filtro.estado = ''; render(); window.scrollTo(0, 0); },
