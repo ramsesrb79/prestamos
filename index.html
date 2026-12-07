@@ -555,6 +555,7 @@
       efectivo: s(`<rect x="6" y="20" width="34" height="17" rx="2.5" fill="#bfe6cb"/><rect x="9" y="14" width="34" height="17" rx="2.5" fill="#8ed49f"/><rect x="12" y="17" width="28" height="11" rx="1.4" stroke="#4f9e68" stroke-width="1.3"/><circle cx="26" cy="22.5" r="4" fill="#bfe6cb"/><text x="26" y="25" font-size="5.5" text-anchor="middle" fill="#3f7a52" stroke="none" font-family="sans-serif" font-weight="800">$</text>`),
       inversion: s(`<line x1="7" y1="39" x2="41" y2="39" stroke="#9aa6b3" stroke-width="2"/><rect x="9" y="27" width="6.5" height="12" rx="1.2" fill="#6cc0d6"/><rect x="18.5" y="21" width="6.5" height="18" rx="1.2" fill="#67b48e"/><rect x="28" y="15" width="6.5" height="24" rx="1.2" fill="#8ed49f"/><path d="M11 24l8-5 7 3 9-8" stroke="#e0693f" stroke-width="2.4"/><path d="M28 14h6.5v6" stroke="#e0693f" stroke-width="2.4"/>`),
       retiro: s(`<rect x="7" y="8" width="34" height="32" rx="3.5" fill="#c3cdd9"/><rect x="10.5" y="11.5" width="23" height="25" rx="2.5" fill="#dbe2ea"/><circle cx="22" cy="24" r="6" fill="#f6c955"/><circle cx="22" cy="24" r="2" fill="#dbe2ea"/><path d="M22 14v4M22 30v4M12 24h4M28 24h4" stroke="#b78a1f" stroke-width="1.8"/><rect x="35" y="16" width="3.5" height="5" rx="1" fill="#93a3b8"/><rect x="35" y="27" width="3.5" height="5" rx="1" fill="#93a3b8"/><rect x="12" y="40" width="5" height="3" fill="#93a3b8"/><rect x="31" y="40" width="5" height="3" fill="#93a3b8"/>`),
+      prestado: s(`${coin(17, 24, 12)}<path d="M32 17h11m-3.5-3.5L43 17l-3.5 3.5" stroke="#3f9a5c" stroke-width="2.8"/><path d="M43 31H32m3.5-3.5L32 31l3.5 3.5" stroke="#3f9a5c" stroke-width="2.8"/>`),
       tarjeta: s(`<rect x="5" y="13" width="38" height="22" rx="4" fill="#5aa0e0"/><rect x="5" y="18" width="38" height="4.5" fill="#2f3a4a" stroke="none"/><rect x="10" y="26" width="7.5" height="5.5" rx="1.3" fill="#f6c955"/><path d="M22 28h12M22 31h8" stroke="#dbe9f7" stroke-width="1.6"/>`)
     };
   })();
@@ -634,7 +635,8 @@
     efectivo: { n: 'Efectivo', c: 'teal', i: 'billete' },
     inversion: { n: 'Inversión', c: 'purple', i: 'tendencia' },
     retiro: { n: 'Cuenta de retiro', c: 'indigo', i: 'retiro' },
-    tarjeta: { n: 'Tarjeta de crédito', c: 'orange', i: 'tarjeta' }
+    tarjeta: { n: 'Tarjeta de crédito', c: 'orange', i: 'tarjeta' },
+    prestado: { n: 'Préstamo que hice', c: 'green', i: 'prestado' } // dinero que le prestaste a alguien (vive en Préstamos › Lo que me deben)
   };
   const GRUPOS = { necesidades: 'Necesidades', gustos: 'Gustos', deuda: 'Deudas' };
   const GRUPO_COLOR = { necesidades: 'blue', gustos: 'purple', deuda: 'orange' };
@@ -728,6 +730,12 @@
       tasaTarjeta: Math.max(0, num(c.tasaTarjeta)), pagoMinimo: Math.max(0, num(c.pagoMinimo)),
       conciliaciones: (Array.isArray(c.conciliaciones) && c.conciliaciones.length ? c.conciliaciones : (c.conciliacion ? [c.conciliacion] : [])).filter((k) => k && /^\d{4}-\d{2}-\d{2}$/.test(k.f || '')).map((k) => ({ f: k.f, v: num(k.v), desde: /^\d{4}-\d{2}-\d{2}$/.test(k.desde || '') ? k.desde : '' })).sort((a, b) => a.f.localeCompare(b.f)).slice(-120),
       conciliacion: c.conciliacion && /^\d{4}-\d{2}-\d{2}$/.test(c.conciliacion.f || '') ? { f: c.conciliacion.f, v: num(c.conciliacion.v) } : null,
+      ...(c.tipo === 'prestado' ? {
+        persona: String(c.persona || String(c.nombre || '').replace(/^Préstamo a /, '') || 'Alguien'),
+        interes: { t: c.interes && ['pct', 'monto'].includes(c.interes.t) ? c.interes.t : 'ninguno', v: Math.max(0, num(c.interes && c.interes.v)) },
+        fechaLimite: /^\d{4}-\d{2}-\d{2}$/.test(c.fechaLimite || '') ? c.fechaLimite : '', recordarDia: Math.min(31, Math.max(0, Math.round(num(c.recordarDia)))),
+        nota: String(c.nota || ''), fueraPatrimonio: !!c.fueraPatrimonio, prestadoEl: /^\d{4}-\d{2}-\d{2}$/.test(c.prestadoEl || '') ? c.prestadoEl : ''
+      } : {}),
       concBorrador: c.concBorrador && /^\d{4}-\d{2}-\d{2}$/.test(c.concBorrador.f || '') ? { f: c.concBorrador.f, v: num(c.concBorrador.v), desde: /^\d{4}-\d{2}-\d{2}$/.test(c.concBorrador.desde || '') ? c.concBorrador.desde : '', vi: c.concBorrador.vi == null || c.concBorrador.vi === '' ? null : num(c.concBorrador.vi), marcados: c.concBorrador.marcados && typeof c.concBorrador.marcados === 'object' ? Object.fromEntries(Object.entries(c.concBorrador.marcados).map(([k, v]) => [k, !!v])) : {} } : null
     }));
     const ids = new Set(out.cuentas.map((c) => c.id));
@@ -741,7 +749,7 @@
     const catIds = new Set(out.categorias.map((c) => c.id));
     out.movimientos = (Array.isArray(s.movimientos) ? s.movimientos : []).filter((m) => m && m.id && ids.has(m.cuentaId)).map((m) => {
       const tipo = ['gasto', 'ingreso', 'transferencia', 'devolucion'].includes(m.tipo) ? m.tipo : 'gasto';
-      return { id: String(m.id), tipo, monto: Math.abs(num(m.monto)), cuentaId: m.cuentaId, cuentaDestinoId: tipo === 'transferencia' && ids.has(m.cuentaDestinoId) ? m.cuentaDestinoId : null, categoriaId: tipo === 'transferencia' || !catIds.has(m.categoriaId) ? null : m.categoriaId, partes: tipo === 'transferencia' ? null : limpiarPartes(m.partes, Math.abs(num(m.monto)), catIds), fecha: /^\d{4}-\d{2}-\d{2}$/.test(m.fecha || '') ? m.fecha : hoyISO(), nota: m.ajuste && m.nota === 'Ajuste de cuadre' ? 'Ajuste de conciliación' : String(m.nota || ''), posteado: !!m.posteado, ...(tipo === 'gasto' && typeof m.sigCorte === 'boolean' ? { sigCorte: m.sigCorte } : {}), recurrenteId: m.recurrenteId ? String(m.recurrenteId) : null, autopagoDe: m.autopagoDe ? String(m.autopagoDe) : null, conciliado: !!m.conciliado, conciliadoEl: m.conciliado && /^\d{4}-\d{2}-\d{2}$/.test(m.conciliadoEl || '') ? m.conciliadoEl : null, conciliadoDest: tipo === 'transferencia' && !!m.conciliadoDest, conciliadoDestEl: tipo === 'transferencia' && m.conciliadoDest && /^\d{4}-\d{2}-\d{2}$/.test(m.conciliadoDestEl || '') ? m.conciliadoDestEl : null, ajuste: !!m.ajuste, creado: m.creado || new Date().toISOString() };
+      return { id: String(m.id), tipo, monto: Math.abs(num(m.monto)), cuentaId: m.cuentaId, cuentaDestinoId: tipo === 'transferencia' && ids.has(m.cuentaDestinoId) ? m.cuentaDestinoId : null, categoriaId: tipo === 'transferencia' || !catIds.has(m.categoriaId) ? null : m.categoriaId, partes: tipo === 'transferencia' ? null : limpiarPartes(m.partes, Math.abs(num(m.monto)), catIds), fecha: /^\d{4}-\d{2}-\d{2}$/.test(m.fecha || '') ? m.fecha : hoyISO(), nota: m.ajuste && m.nota === 'Ajuste de cuadre' ? 'Ajuste de conciliación' : String(m.nota || ''), posteado: !!m.posteado, ...(tipo === 'gasto' && typeof m.sigCorte === 'boolean' ? { sigCorte: m.sigCorte } : {}), recurrenteId: m.recurrenteId ? String(m.recurrenteId) : null, autopagoDe: m.autopagoDe ? String(m.autopagoDe) : null, ...(m.cobroId ? { cobroId: String(m.cobroId) } : {}), ...(m.interesDe ? { interesDe: String(m.interesDe) } : {}), conciliado: !!m.conciliado, conciliadoEl: m.conciliado && /^\d{4}-\d{2}-\d{2}$/.test(m.conciliadoEl || '') ? m.conciliadoEl : null, conciliadoDest: tipo === 'transferencia' && !!m.conciliadoDest, conciliadoDestEl: tipo === 'transferencia' && m.conciliadoDest && /^\d{4}-\d{2}-\d{2}$/.test(m.conciliadoDestEl || '') ? m.conciliadoDestEl : null, ajuste: !!m.ajuste, creado: m.creado || new Date().toISOString() };
     }).filter((m) => m.tipo !== 'transferencia' || m.cuentaDestinoId);
     // En las transferencias cada cuenta se concilia por separado. Datos de antes: si la fecha de la conciliación es solo de la cuenta destino, la marca era de ella
     {
@@ -1211,10 +1219,10 @@
     return { st, ip, ingresoBase, ah, ahPlan, am, cuotas, pend, prog, sobre, usado, libre: sobre - usado };
   }
   function patrimonio(sal) {
-    let efectivo = 0, inv = 0, ret = 0, tarj = 0;
-    S.cuentas.forEach((c) => { const v = sal[c.id] || 0; if (c.tipo === 'tarjeta') tarj += v; else if (c.tipo === 'inversion') inv += v; else if (c.tipo === 'retiro') ret += v; else efectivo += v; });
+    let efectivo = 0, inv = 0, ret = 0, tarj = 0, cobrar = 0;
+    S.cuentas.forEach((c) => { const v = sal[c.id] || 0; if (c.tipo === 'tarjeta') tarj += v; else if (c.tipo === 'inversion') inv += v; else if (c.tipo === 'retiro') ret += v; else if (c.tipo === 'prestado') { if (!c.fueraPatrimonio) cobrar += v; } else efectivo += v; });
     const prest = suma(S.prestamos.filter((p) => p.enPatrimonio !== false).map((p) => amortizar(p).saldoHoy));
-    return { efectivo, inv, ret, tarj, prest, neto: efectivo + inv + ret + tarj - prest };
+    return { efectivo, inv, ret, tarj, cobrar, prest, neto: efectivo + inv + ret + tarj + cobrar - prest };
   }
   function saldoPrestamoEn(p, iso) {
     const a = amortizar(p); let bal = p.monto;
@@ -1225,6 +1233,7 @@
     let v = 0;
     S.cuentas.forEach((c) => {
       if (c.tipo === 'retiro') { const hist = c.historial || []; const h = hist.filter((e) => e.f <= iso); v += h.length ? h[h.length - 1].v : (hist.length ? hist[0].v : c.saldoInicial); }
+      else if (c.tipo === 'prestado' && c.fueraPatrimonio) return;
       else v += saldoAl(c, iso);
     });
     S.prestamos.forEach((p) => { if (p.enPatrimonio === false) return; v -= saldoPrestamoEn(p, iso); });
@@ -1659,14 +1668,20 @@
       const l = [lineaD('Bancos y efectivo', money(pat.efectivo), { k: 'grupo', extra: ' data-g="efectivo"' })];
       if (pat.inv) l.push(lineaD('Inversiones', money(pat.inv), { k: 'grupo', extra: ' data-g="inv"' }));
       if (pat.ret) l.push(lineaD('Retiro', money(pat.ret), { k: 'grupo', extra: ' data-g="ret"' }));
+      if (pat.cobrar) l.push(lineaD('Te deben', money(pat.cobrar), { k: 'grupo', extra: ' data-g="cobrar"' }));
       l.push(lineaD('Tarjetas de crédito', money(pat.tarj), { k: 'grupo', extra: ' data-g="tarj"', cls: pat.tarj < -0.005 ? 'neg' : '' }));
       l.push(lineaD('Préstamos', neg(pat.prest), { k: 'grupo', extra: ' data-g="prest"' }));
       l.push(lineaD('Patrimonio neto', money(pat.neto), { bold: true, cls: pat.neto < -0.005 ? 'neg' : '' }));
       cuerpo = grupoD('Cómo se calcula', l);
     } else if (k === 'grupo') {
       const g = data.g, tipos = { efectivo: ['cheques', 'ahorro', 'efectivo'], inv: ['inversion'], ret: ['retiro'], tarj: ['tarjeta'] }, nombres = { efectivo: 'Bancos y efectivo', inv: 'Inversiones', ret: 'Retiro', tarj: 'Tarjetas de crédito', prest: 'Préstamos' };
-      titulo = nombres[g] || '';
-      if (g === 'prest') {
+      titulo = g === 'cobrar' ? 'Te deben' : nombres[g] || '';
+      if (g === 'cobrar') {
+        const ls = S.cuentas.filter((c) => c.tipo === 'prestado' && !c.fueraPatrimonio).map((c) => ({ c, i: infoMeDebe(c) })).filter((x) => x.i.capital > 0.005);
+        total = money(suma(ls.map((x) => x.i.capital)));
+        nota = 'Lo que te falta cobrar de lo que prestaste. El interés se suma cuando te lo pagan.';
+        cuerpo = grupoD('Préstamos que hiciste', ls.map(({ c, i }) => `<button class="row" type="button" data-act="abrir-medebe" data-id="${c.id}">${icCuenta(c)}<span class="rt"><span class="t1">${esc(c.persona)}</span><span class="t2">Le prestaste ${money(i.prestado)}</span></span><span class="amt">${money(i.capital)}</span></button>`), 'Nadie te debe.');
+      } else if (g === 'prest') {
         total = money(pat.prest);
         const ex = S.prestamos.filter((p) => p.enPatrimonio === false);
         nota = ex.length ? `No cuenta ${ex.length === 1 ? 'el préstamo' : 'los préstamos'} que marcaste fuera de tus finanzas: ${ex.map((p) => p.nombre).join(', ')}.` : '';
@@ -1723,7 +1738,7 @@
       html += `<section class="card aviso"><span class="ic sq ic-color">${ICC.tarjeta}</span><div class="rt" style="flex:1 1 180px"><span class="t1" style="white-space:normal; font-weight:600">Pago automático de ${esc(c.nombre)} · ${fCorta(c.autopago.pendiente.venc)}</span><span class="t2" style="white-space:normal">No sé de cuánto fue el estado de cuenta del ${fCorta(c.autopago.pendiente.corte)}. Escribe el saldo de ese corte y lo registro.</span></div><div class="aviso-btns"><button class="btn small" type="button" data-act="editar-cuenta" data-id="${c.id}">Escribir saldo</button></div></section>`;
     });
     const pasos = [
-      { ok: S.cuentas.length > 0, t: 'Agrega tus cuentas', s: 'Cheques, ahorro, efectivo y tarjetas', act: 'nueva-cuenta' },
+      { ok: S.cuentas.some((c) => c.tipo !== 'prestado'), t: 'Agrega tus cuentas', s: 'Cheques, ahorro, efectivo y tarjetas', act: 'nueva-cuenta' },
       { ok: S.config.ingresoMensual > 0 || S.movimientos.some((m) => m.tipo === 'ingreso'), t: 'Registra tus ingresos', s: 'Tu sueldo o lo que te paga tu negocio', act: 'nuevo-mov', tipo: 'ingreso' },
       { ok: S.movimientos.length > 0, t: 'Registra tu primer movimiento', s: 'Un gasto o un ingreso', act: 'nuevo-mov' }
     ];
@@ -1747,6 +1762,8 @@
       const sub = e.estado === 'pagada' ? `Pagada · próximo pago ${fCorta(e.venc)}` : e.estado === 'vencida' ? `Venció el ${fCorta(e.venc)}` : `${cuandoTxt(e.venc)}${e.abonado > 0.005 ? ` · abonaste ${money(e.abonado)} de ${money(e.total)}` : ''}`;
       return `<div class="row" data-act="ver-mov-cuenta" data-id="${c.id}" style="cursor:pointer; flex-wrap:wrap; row-gap:8px"><span class="ic sq ic-color">${ICC.tarjeta}</span><span class="rt"><span class="t1">${esc(c.nombre)}</span><span class="t2 ${e.estado === 'vencida' ? 'neg' : ''}">${esc(sub)}</span></span><span class="amt ${e.estado === 'vencida' ? 'neg' : ''}">${e.estado === 'pagada' ? money(0) : money(e.porPagar)}<small>${e.estado === 'pagada' ? 'por pagar' : e.corte ? 'del corte' : 'deuda total'}</small></span>${e.estado !== 'pagada' ? `<div style="width:100%; padding:0 0 4px 46px"><button class="btn small" type="button" data-act="transferir" data-hacia="${c.id}" data-monto="${e.porPagar.toFixed(2)}">Pagar ${money(e.porPagar)}</button></div>` : ''}</div>`;
     }).join('')}</div></section>`;
+    const md = meDebenActivos();
+    if (md.length) html += `<section class="section"><div class="sh"><h2>Te deben</h2><button class="link sm" type="button" data-act="ver-medeben">Ver todos</button></div><div class="group">${md.slice(0, 4).map(filaMeDebe).join('')}</div></section>`;
     const pc = porConfirmar();
     if (pc.length) html += `<section class="section"><div class="sh"><h2>Por confirmar</h2></div><div class="group">${pc.slice(0, 6).map(({ r, f }) => filaRec(r, f, true)).join('')}</div></section>`;
     const ag = agenda(30);
@@ -1759,7 +1776,7 @@
     </div></section>`;
 
     html += `<section class="section"><div class="sh"><h2>Lo que tienes</h2><button class="link sm" type="button" data-act="tab" data-v="cuentas">Cuentas</button></div><div class="card"><p class="muted" style="font-size:15px">Patrimonio neto</p><p class="big tap ${pat.neto < -0.005 ? 'neg' : ''}" data-act="desglose" data-k="patrimonio" style="font:700 34px/1.15 var(--font-r)">${money(pat.neto)}</p>
-      <dl class="kv"><div class="tap" data-act="desglose" data-k="grupo" data-g="efectivo"><dt>Bancos y efectivo</dt><dd>${money(pat.efectivo)}</dd></div>${pat.inv ? `<div class="tap" data-act="desglose" data-k="grupo" data-g="inv"><dt>Inversiones</dt><dd>${money(pat.inv)}</dd></div>` : ''}${pat.ret ? `<div class="tap" data-act="desglose" data-k="grupo" data-g="ret"><dt>Retiro</dt><dd>${money(pat.ret)}</dd></div>` : ''}<div class="tap" data-act="desglose" data-k="grupo" data-g="tarj"><dt>Tarjetas de crédito</dt><dd class="${pat.tarj < -0.005 ? 'neg' : ''}">${money(pat.tarj)}</dd></div><div class="tap" data-act="desglose" data-k="grupo" data-g="prest"><dt>Préstamos</dt><dd class="${pat.prest > 0.005 ? 'neg' : ''}">${pat.prest > 0.005 ? '−' : ''}${moneyAbs(pat.prest)}</dd></div></dl></div></section>`;
+      <dl class="kv"><div class="tap" data-act="desglose" data-k="grupo" data-g="efectivo"><dt>Bancos y efectivo</dt><dd>${money(pat.efectivo)}</dd></div>${pat.inv ? `<div class="tap" data-act="desglose" data-k="grupo" data-g="inv"><dt>Inversiones</dt><dd>${money(pat.inv)}</dd></div>` : ''}${pat.ret ? `<div class="tap" data-act="desglose" data-k="grupo" data-g="ret"><dt>Retiro</dt><dd>${money(pat.ret)}</dd></div>` : ''}${pat.cobrar ? `<div class="tap" data-act="desglose" data-k="grupo" data-g="cobrar"><dt>Te deben</dt><dd>${money(pat.cobrar)}</dd></div>` : ''}<div class="tap" data-act="desglose" data-k="grupo" data-g="tarj"><dt>Tarjetas de crédito</dt><dd class="${pat.tarj < -0.005 ? 'neg' : ''}">${money(pat.tarj)}</dd></div><div class="tap" data-act="desglose" data-k="grupo" data-g="prest"><dt>Préstamos</dt><dd class="${pat.prest > 0.005 ? 'neg' : ''}">${pat.prest > 0.005 ? '−' : ''}${moneyAbs(pat.prest)}</dd></div></dl></div></section>`;
     const serie = seriePatrimonio();
     if (serie.length >= 2) { const dif = serie[serie.length - 1].v - serie[0].v, ult = serie[serie.length - 1]; html += `<section class="card"><div class="sh" style="margin-bottom:2px"><h3>Patrimonio en el tiempo</h3><span class="${dif >= 0 ? 'pos' : 'neg'}" style="font-size:15px; font-weight:600">${dif >= 0 ? '+' : '−'}${moneyAbs(dif)}</span></div><button class="link sm" type="button" data-act="desglose" data-k="patrimonio" style="padding:0; margin:0 0 4px">Ver de qué se forma</button><p class="muted chart-sel" style="font-size:14px; margin:0 0 8px"><b style="color:var(--label)">${esc(mesCorto(ult.ym))} ${ult.ym.slice(0, 4)}</b> · ${money(ult.v)}</p>${barrasPatrimonio(serie)}${bloqueCierreAnio()}</section>`; }
 
@@ -1782,7 +1799,7 @@
   let mesMov = ymHoy();
   const filtro = { cuenta: '', cat: '', q: '', estado: '' };
   function vMovimientos() {
-    const opsC = S.cuentas.filter((c) => c.tipo !== 'retiro').sort((a, b) => (a.inactiva ? 1 : 0) - (b.inactiva ? 1 : 0)).map((c) => `<option value="${c.id}" ${filtro.cuenta === c.id ? 'selected' : ''}>${esc(c.nombre)}${c.inactiva ? ' (inactiva)' : ''}</option>`).join('');
+    const opsC = S.cuentas.filter((c) => c.tipo !== 'retiro' && c.tipo !== 'prestado').sort((a, b) => (a.inactiva ? 1 : 0) - (b.inactiva ? 1 : 0)).map((c) => `<option value="${c.id}" ${filtro.cuenta === c.id ? 'selected' : ''}>${esc(c.nombre)}${c.inactiva ? ' (inactiva)' : ''}</option>`).join('');
     const opsK = catsAlfa(S.categorias).map((c) => `<option value="${c.id}" ${filtro.cat === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
     return `<button class="back" type="button" data-act="tab" data-v="cuentas">${IC.izq}Cuentas</button>` + encabezado('Todos los movimientos', '', `<button class="btn small tinted" type="button" data-act="programados">Programados${S.recurrentes.length ? ' · ' + S.recurrentes.length : ''}</button>${btnMas('nuevo-mov', 'Nuevo movimiento')}`) + mnav('mes-mov', mesMov) +
       `<div class="filters"><select id="f-cuenta" aria-label="Filtrar por cuenta"><option value="">Todas las cuentas</option>${opsC}</select><select id="f-cat" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option><option value="_sin" ${filtro.cat === '_sin' ? 'selected' : ''}>Sin categoría</option>${opsK}</select><select id="f-estado" aria-label="Filtrar por estado en el banco"><option value="">Posteados y pendientes</option><option value="pend" ${filtro.estado === 'pend' ? 'selected' : ''}>Solo pendientes</option><option value="post" ${filtro.estado === 'post' ? 'selected' : ''}>Solo posteados</option></select><input id="f-q" type="search" placeholder="Buscar" value="${esc(filtro.q)}" autocomplete="off"></div><div id="mov-lista" style="display:grid; gap:14px"></div>`;
@@ -2138,7 +2155,7 @@
   }
   function vCuentaDet(c) {
     const v = saldos()[c.id], esT = c.tipo === 'tarjeta', t = TIPOS_CUENTA[c.tipo];
-    const otras = !c.inactiva && S.cuentas.filter((x) => x.tipo !== 'retiro' && !x.inactiva).length > 1;
+    const otras = !c.inactiva && S.cuentas.filter((x) => x.tipo !== 'retiro' && x.tipo !== 'prestado' && !x.inactiva).length > 1;
     let html = `<button class="back" type="button" data-act="cuenta-volver">${IC.izq}Cuentas</button>`;
     html += `<header class="vh"><div style="display:flex; align-items:center; gap:12px">${icCuenta(c)}<div><p class="eyebrow">${esc(t ? t.n : '')}${c.inactiva ? ' · Inactiva' : ''}</p><h1 class="lt">${esc(c.nombre)}</h1></div></div><div class="vh-act"><button class="btn small tinted" type="button" data-act="editar-cuenta" data-id="${c.id}">Editar</button></div></header>`;
     let big, sub = '';
@@ -2179,10 +2196,10 @@
   function vCuentas() {
     if (cuentaAbierta) { const c = cuenta(cuentaAbierta); if (c && c.tipo !== 'retiro') return vCuentaDet(c); cuentaAbierta = null; }
     const sal = saldos(), pat = patrimonio(sal);
-    let html = encabezado('Cuentas', '', `${S.movimientos.length ? `<button class="icon-btn" type="button" data-act="todos-mov" data-foco="1" aria-label="Buscar movimientos">${IC.lupa}</button>` : ''}${S.cuentas.filter((c) => c.tipo !== 'retiro' && !c.inactiva).length > 1 ? `<button class="btn small tinted" type="button" data-act="transferir">${IC.flechas.replace('<svg', '<svg style="width:18px;height:18px"')}Transferir</button>` : ''}${btnMas('nueva-cuenta', 'Nueva cuenta')}`);
-    if (!S.cuentas.length) return html + `<div class="empty"><strong>Agrega tus cuentas</strong>Tu cuenta de cheques, de ahorro, el efectivo y tus tarjetas de crédito. Así sabes cuánto tienes y cuánto debes.<button class="btn small" type="button" data-act="nueva-cuenta">Agregar cuenta</button></div>`;
+    let html = encabezado('Cuentas', '', `${S.movimientos.length ? `<button class="icon-btn" type="button" data-act="todos-mov" data-foco="1" aria-label="Buscar movimientos">${IC.lupa}</button>` : ''}${S.cuentas.filter((c) => c.tipo !== 'retiro' && c.tipo !== 'prestado' && !c.inactiva).length > 1 ? `<button class="btn small tinted" type="button" data-act="transferir">${IC.flechas.replace('<svg', '<svg style="width:18px;height:18px"')}Transferir</button>` : ''}${btnMas('nueva-cuenta', 'Nueva cuenta')}`);
+    if (!S.cuentas.some((c) => c.tipo !== 'prestado')) return html + `<div class="empty"><strong>Agrega tus cuentas</strong>Tu cuenta de cheques, de ahorro, el efectivo y tus tarjetas de crédito. Así sabes cuánto tienes y cuánto debes.<button class="btn small" type="button" data-act="nueva-cuenta">Agregar cuenta</button></div>`;
     const deudas = -pat.tarj + pat.prest;
-    html += `<div class="stats"><div class="stat"><p class="k">Patrimonio neto</p><p class="v ${pat.neto < -0.005 ? 'neg' : ''}">${money(pat.neto)}</p></div><div class="stat"><p class="k">Tienes</p><p class="v">${money(pat.efectivo + pat.inv + pat.ret)}</p>${pat.ret ? `<p class="s">Incluye ${money(pat.ret)} de retiro</p>` : ''}</div><div class="stat"><p class="k">Debes</p><p class="v ${deudas > 0.005 ? 'neg' : ''}">${money(deudas)}</p><p class="s">Tarjetas y préstamos</p></div></div>`;
+    html += `<div class="stats"><div class="stat"><p class="k">Patrimonio neto</p><p class="v ${pat.neto < -0.005 ? 'neg' : ''}">${money(pat.neto)}</p></div><div class="stat"><p class="k">Tienes</p><p class="v">${money(pat.efectivo + pat.inv + pat.ret + pat.cobrar)}</p>${pat.ret || pat.cobrar ? `<p class="s">Incluye ${[pat.ret ? money(pat.ret) + ' de retiro' : '', pat.cobrar ? money(pat.cobrar) + ' que te deben' : ''].filter(Boolean).join(' y ')}</p>` : ''}</div><div class="stat"><p class="k">Debes</p><p class="v ${deudas > 0.005 ? 'neg' : ''}">${money(deudas)}</p><p class="s">Tarjetas y préstamos</p></div></div>`;
     const ests = S.cuentas.map(estadoConc).filter(Boolean);
     if (ests.length) {
       const k = (e) => ests.filter((x) => x.e === e).length, ok = k('ok'), pe = k('pend'), nu = k('nunca');
@@ -2195,7 +2212,7 @@
       const tot = suma(todas.map((c) => sal[c.id])); // el total incluye las inactivas para que cuadre con tu patrimonio
       html += `<section class="section"><div class="sh"><h2>${titulo}</h2><span class="muted" style="font-size:15px">${tipos[0] === 'tarjeta' ? 'Debes ' + moneyAbs(Math.min(0, tot)) : money(tot)}</span></div><div class="group">${cs.map((c) => filaCuenta(c, sal[c.id])).join('')}</div></section>`;
     });
-    const inact = S.cuentas.filter((c) => c.inactiva);
+    const inact = S.cuentas.filter((c) => c.inactiva && c.tipo !== 'prestado');
     if (inact.length) {
       html += `<section class="section"><div class="group"><button class="row plain" type="button" data-act="ver-inactivas" aria-expanded="${verInactivas}"><span class="rt"><span class="t1">Cuentas inactivas</span><span class="t2">${inact.length} ${inact.length === 1 ? 'cuenta' : 'cuentas'} · ${verInactivas ? 'toca para ocultarlas' : 'toca para verlas'}</span></span><span class="amt muted" style="font-size:20px">${verInactivas ? '−' : '+'}</span></button>${verInactivas ? inact.map((c) => filaCuenta(c, sal[c.id] || 0)).join('') : ''}</div></section>`;
     }
@@ -2222,11 +2239,12 @@
   }
 
   // ================= Vista: Préstamos =================
-  let prestAbierto = null;
+  let prestAbierto = null, prestVista = 'debo', meDebeAbierto = null, verPagadosMD = false;
   function vPrestamos() {
+    if (prestVista === 'deben') return vMeDeben();
     if (prestAbierto && S.prestamos.some((p) => p.id === prestAbierto)) return vPrestDetalle();
     prestAbierto = null;
-    let html = encabezado('Préstamos', '', btnMas('nuevo-prest', 'Nuevo préstamo'));
+    let html = encabezado('Préstamos', '', btnMas('nuevo-prest', 'Nuevo préstamo')) + segPrest();
     if (hayDeuda()) html += `<button class="btn block tinted" type="button" data-act="deudas" style="margin-bottom:16px">Estrategia para pagar deudas</button>`;
     if (!S.prestamos.length) return html + `<div class="empty"><strong>Aún no tienes préstamos</strong>Registra tu hipoteca, tu auto o cualquier crédito, y simula abonos extra para pagarlo antes.<button class="btn small" type="button" data-act="nuevo-prest">Agregar préstamo</button></div>`;
     const calc = S.prestamos.map((p) => ({ p, a: amortizar(p) }));
@@ -2245,6 +2263,117 @@
       <section class="card"><div class="sh" style="flex-wrap:wrap"><h3>Tabla de amortización</h3><span class="tlegend"><i></i>Pagos con fecha anterior a hoy</span></div><p class="muted" style="font-size:15px">Escribe el abono extra en la fila del mes en que lo hiciste. La fecha de ese pago queda en esa fila y todo se recalcula al momento.</p>
         <div class="table-scroll"><table><thead><tr><th>#</th><th>Fecha</th><th>Cuota</th><th>Capital</th><th>Interés</th><th>Abono extra</th><th>Saldo</th></tr></thead><tbody id="tbody"></tbody><tfoot><tr><td colspan="2">Totales</td><td id="t-pago"></td><td id="t-cap"></td><td id="t-int"></td><td id="t-ex"></td><td></td></tr></tfoot></table></div></section>`;
   }
+  // ================= Lo que me deben (dinero que tú prestaste) =================
+  // Cada préstamo que haces es una cuenta interna (tipo «prestado») que no aparece en Cuentas. Prestar es una transferencia
+  // de tu cuenta hacia ella y cada pago que recibes es una transferencia de ella hacia tu cuenta: no cuenta como gasto ni
+  // como ingreso y tus saldos cuadran. Solo el interés que te pagan entra como ingreso (categoría «Intereses cobrados»).
+  const CAT_INT_COB = 'c-intereses-cobrados';
+  const red2 = (n) => Math.round(n * 100) / 100;
+  const fMD = (f) => (f.slice(0, 4) === hoyISO().slice(0, 4) ? fCorta(f) : fFecha(parseISO(f)));
+  const diasTxt = (d) => d + (d === 1 ? ' día' : ' días');
+  function infoMeDebe(c, ex = {}) {
+    const it = c.interes || { t: 'ninguno', v: 0 };
+    const movs = S.movimientos.filter((x) => (x.cuentaId === c.id || x.cuentaDestinoId === c.id || x.interesDe === c.id) && !(ex.cobro && x.cobroId === ex.cobro) && !(ex.mov && x.id === ex.mov));
+    const ini = ex.ini ? 0 : c.saldoInicial;
+    const prestamos = movs.filter((x) => x.tipo === 'transferencia' && x.cuentaDestinoId === c.id && x.cuentaId !== c.id);
+    const prestado = red2(ini + suma(prestamos.map((x) => x.monto)));
+    let capital = ini; movs.forEach((x) => { if (x.interesDe !== c.id) capital += efecto(x, c.id); }); capital = red2(capital);
+    const grupos = new Map();
+    movs.forEach((x) => {
+      if (!x.cobroId) return;
+      const g = grupos.get(x.cobroId) || { id: x.cobroId, fecha: x.fecha, cuentaId: null, cap: 0, int: 0, movs: [], creado: x.creado || '' };
+      if (x.interesDe === c.id) { g.int = red2(g.int + x.monto); g.cuentaId = g.cuentaId || x.cuentaId; } else { g.cap = red2(g.cap + x.monto); g.cuentaId = x.cuentaDestinoId; }
+      g.movs.push(x); grupos.set(x.cobroId, g);
+    });
+    const pagos = [...grupos.values()].map((g) => ({ ...g, total: red2(g.cap + g.int) })).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.creado.localeCompare(b.creado));
+    const intTotal = it.t === 'pct' ? red2(prestado * it.v / 100) : it.t === 'monto' ? red2(it.v) : 0;
+    const intCobrado = red2(suma(pagos.map((g) => g.int))), intCargo = Math.max(intTotal, intCobrado), intPend = red2(Math.max(0, intTotal - intCobrado));
+    const debe = red2(Math.max(0, capital + intPend)), cobrado = red2(suma(pagos.map((g) => g.total))), total = red2(prestado + intCargo);
+    const fechas = prestamos.map((x) => x.fecha); if (ini > 0.005) fechas.push(c.prestadoEl || String(c.creado).slice(0, 10));
+    const desde = fechas.sort()[0] || hoyISO(), pagado = prestado > 0.005 && debe <= 0.005;
+    return { movs, prestamos, prestado, capital, pagos, intTotal, intCobrado, intCargo, intPend, debe, cobrado, total, desde, pagado, ultimoPago: pagos.length ? pagos[pagos.length - 1].fecha : '', vencido: !pagado && debe > 0.005 && !!c.fechaLimite && c.fechaLimite < hoyISO(), av: total > 0 ? Math.min(100, cobrado / total * 100) : 0 };
+  }
+  // Historial en orden: lo que le prestaste (cargo), el interés acordado (cargo) y sus pagos (abono), con el saldo corrido
+  function libroMeDebe(c, i = infoMeDebe(c)) {
+    const r = [], pref = 'Préstamo a ' + c.persona;
+    if (c.saldoInicial > 0.005) r.push({ k: 'ini', o: 0, fecha: c.prestadoEl || String(c.creado).slice(0, 10), concepto: 'Préstamo', cargo: c.saldoInicial, creado: '' });
+    i.prestamos.forEach((x) => r.push({ k: 'presta', o: 0, fecha: x.fecha, concepto: !x.nota || x.nota === pref ? 'Préstamo' : 'Préstamo · ' + x.nota, cargo: x.monto, mov: x, creado: x.creado || '' }));
+    if (i.intCargo > 0.005) r.push({ k: 'int', o: 1, fecha: i.desde, concepto: 'Interés acordado' + (c.interes.t === 'pct' ? ` (${c.interes.v}%)` : ''), cargo: i.intCargo, creado: '' });
+    i.pagos.forEach((g) => {
+      const tm = g.movs.find((x) => x.interesDe !== c.id) || g.movs[0];
+      const propia = tm.nota && tm.nota !== 'Pago de ' + c.persona && tm.nota !== 'Interés de ' + c.persona ? tm.nota.replace(/ \(interés\)$/, '') : '';
+      r.push({ k: 'pago', o: 2, fecha: g.fecha, concepto: (propia ? 'Pago · ' + propia : 'Pago') + (g.int > 0.005 ? ` (incluye ${money(g.int)} de interés)` : ''), abono: g.total, pago: g, nota: propia, creado: g.creado });
+    });
+    r.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.o - b.o || a.creado.localeCompare(b.creado));
+    let sal = 0; r.forEach((e) => { sal = red2(sal + (e.cargo || 0) - (e.abono || 0)); e.saldo = sal; });
+    return r;
+  }
+  const ordenMD = (a, b) => (b.i.vencido - a.i.vencido) || (a.c.fechaLimite || '9999').localeCompare(b.c.fechaLimite || '9999') || b.i.debe - a.i.debe;
+  function meDebenActivos() { return S.cuentas.filter((c) => c.tipo === 'prestado').map((c) => ({ c, i: infoMeDebe(c) })).filter((x) => x.i.debe > 0.005).sort(ordenMD).map((x) => x.c); }
+  function estadoMD(c, i) {
+    if (i.pagado) return 'Ya te pagó todo' + (i.ultimoPago ? ' · ' + fMD(i.ultimoPago) : '');
+    if (i.vencido) return `Venció hace ${diasTxt(-diasHasta(c.fechaLimite))}`;
+    if (c.fechaLimite) { const d = diasHasta(c.fechaLimite); return d === 0 ? 'Vence hoy' : d === 1 ? 'Vence mañana' : `Vence ${fMD(c.fechaLimite)} · en ${diasTxt(d)}`; }
+    if (i.ultimoPago) { const d = -diasHasta(i.ultimoPago); return d <= 0 ? 'Último pago hoy' : d === 1 ? 'Último pago ayer' : `Último pago hace ${diasTxt(d)}`; }
+    return 'Sin pagos desde ' + fMD(i.desde);
+  }
+  const interesTxt = (c, i) => (c.interes.t === 'pct' ? `${c.interes.v}% · ${money(i.intTotal)}` : c.interes.t === 'monto' ? money(c.interes.v) : 'Sin interés');
+  function filaMeDebe(c) {
+    const i = infoMeDebe(c);
+    return `<button class="row" type="button" data-act="abrir-medebe" data-id="${c.id}">${icCuenta(c)}<span class="rt"><span class="t1">${esc(c.persona)}</span><span class="t2 ${i.vencido ? 'neg' : ''}">${esc(estadoMD(c, i))}</span></span><span class="amt ${i.vencido ? 'neg' : ''}">${money(i.pagado ? i.cobrado : i.debe)}<small>${i.pagado ? 'te pagó' : 'te debe'}</small></span></button>`;
+  }
+  const segPrest = () => `<div class="seg seg-prest" role="group" aria-label="Préstamos">${[['debo', 'Lo que debo'], ['deben', 'Lo que me deben']].map(([k, n]) => `<button type="button" class="${(prestVista === 'deben') === (k === 'deben') ? 'on' : ''}" data-act="prest-vista" data-v="${k}" aria-pressed="${(prestVista === 'deben') === (k === 'deben')}">${n}</button>`).join('')}</div>`;
+  function vMeDeben() {
+    const todos = S.cuentas.filter((c) => c.tipo === 'prestado');
+    if (meDebeAbierto) { const c = todos.find((x) => x.id === meDebeAbierto); if (c) return vMeDebeDetalle(c); meDebeAbierto = null; }
+    let html = encabezado('Préstamos', '', btnMas('nuevo-medebe', 'Registrar dinero que prestaste')) + segPrest();
+    if (!todos.length) return html + `<div class="empty"><strong>Nadie te debe</strong>Cuando le prestes dinero a alguien, anótalo aquí para que no se te olvide: cuánto, cuándo y de qué cuenta salió. Si quieres, ponle interés y una fecha límite. Cada vez que te pague, toca «Me pagó».<button class="btn small" type="button" data-act="nuevo-medebe">Registrar préstamo</button></div>`;
+    const inf = todos.map((c) => ({ c, i: infoMeDebe(c) }));
+    const act = inf.filter((x) => !x.i.pagado).sort(ordenMD), pag = inf.filter((x) => x.i.pagado).sort((a, b) => b.i.ultimoPago.localeCompare(a.i.ultimoPago));
+    const intPend = suma(act.map((x) => x.i.intPend)), intCob = suma(inf.map((x) => x.i.intCobrado));
+    if (act.length) html += `<div class="stats"><div class="stat"><p class="k">Te deben</p><p class="v">${money(suma(act.map((x) => x.i.debe)))}</p><p class="s">${act.length} ${act.length === 1 ? 'persona' : 'personas'}${intPend > 0.005 ? ` · incluye ${money(intPend)} de interés` : ''}</p></div><div class="stat"><p class="k">Les prestaste</p><p class="v">${money(suma(act.map((x) => x.i.prestado)))}</p></div><div class="stat"><p class="k">Te han pagado</p><p class="v pos">${money(suma(act.map((x) => x.i.cobrado)))}</p></div>${intCob > 0.005 ? `<div class="stat"><p class="k">Intereses cobrados</p><p class="v pos">${money(intCob)}</p><p class="s">cuentan como ingreso</p></div>` : ''}</div>`;
+    else if (intCob > 0.005) html += `<div class="stats"><div class="stat"><p class="k">Intereses cobrados</p><p class="v pos">${money(intCob)}</p><p class="s">cuentan como ingreso</p></div></div>`;
+    if (act.length) {
+      html += `<div class="loans">${act.map(({ c, i }) => {
+        const chip = i.vencido ? `<span class="chip" style="background:color-mix(in srgb, var(--c-red) 14%, transparent); color:var(--c-red)">Fecha límite vencida</span>` : `<span class="chip" style="background:color-mix(in srgb, var(--c-green) 14%, transparent); color:var(--c-green)">${c.fechaLimite ? 'Fecha límite ' + esc(fMD(c.fechaLimite)) : 'Cuando pueda'}</span>`;
+        return `<article class="loan">${chip}${c.fueraPatrimonio ? '<span class="chip" style="background:var(--fill); color:var(--muted)">Fuera de mi patrimonio</span>' : ''}<h3>${esc(c.persona)}</h3><div><p class="muted" style="font-size:13px">Te debe</p><p class="big ${i.vencido ? 'neg' : ''}">${money(i.debe)}</p></div><div><div class="bar" style="--c:var(--c-green)"><i style="width:${i.av.toFixed(1)}%"></i></div><p class="muted" style="font-size:13px;margin-top:6px">${pct(i.av)} pagado · ${esc(estadoMD(c, i))}</p></div><dl class="facts"><div><dt>Le prestaste</dt><dd>${money(i.prestado)}</dd></div><div><dt>Te ha pagado</dt><dd>${money(i.cobrado)}</dd></div><div><dt>Interés</dt><dd>${esc(interesTxt(c, i))}</dd></div><div><dt>Desde</dt><dd>${esc(fFecha(parseISO(i.desde)))}</dd></div></dl><div class="loan-actions"><button class="btn small" type="button" data-act="medebe-pago" data-id="${c.id}">Me pagó</button><button class="btn small tinted" type="button" data-act="abrir-medebe" data-id="${c.id}">Ver detalle</button></div></article>`;
+      }).join('')}</div>`;
+    } else html += `<div class="empty"><strong>Ya te pagaron todo</strong>Cuando le prestes a alguien más, tócalo en +.</div>`;
+    if (pag.length) {
+      html += `<section class="section"><div class="group"><button class="row plain" type="button" data-act="ver-pagados-md" aria-expanded="${verPagadosMD}"><span class="rt"><span class="t1">Ya pagados</span><span class="t2">${pag.length} ${pag.length === 1 ? 'préstamo' : 'préstamos'} · ${verPagadosMD ? 'toca para ocultarlos' : 'toca para verlos'}</span></span><span class="chev" style="transform:rotate(${verPagadosMD ? 90 : 0}deg)">${IC.der}</span></button>${verPagadosMD ? pag.map(({ c }) => filaMeDebe(c)).join('') : ''}</div></section>`;
+    }
+    html += `<p class="note">Prestar no cuenta como gasto y cuando te pagan no cuenta como ingreso: es tu dinero que sale y regresa a tu cuenta. Solo el interés que te paguen cuenta como ingreso. Lo que te deben suma en tu patrimonio.</p>`;
+    return html;
+  }
+  function vMeDebeDetalle(c) {
+    const i = infoMeDebe(c), lib = libroMeDebe(c, i).slice().reverse(), nomCta = (id) => (cuenta(id) ? cuenta(id).nombre : 'una cuenta borrada');
+    let html = `<button class="back" type="button" data-act="medebe-volver">${IC.izq}Lo que me deben</button>
+      <header class="vh"><div><p class="eyebrow">Le prestaste a</p><h1 class="lt">${esc(c.persona)}</h1>${c.nota ? `<p class="sub">${esc(c.nota)}</p>` : ''}</div><div class="vh-act"><button class="btn small tinted" type="button" data-act="medebe-editar" data-id="${c.id}">Editar</button></div></header>`;
+    html += `<section class="hero"><p class="k">${i.pagado ? 'Ya te pagó todo' : 'Te debe'}</p><p class="big ${i.vencido ? 'neg' : ''}">${money(i.debe)}</p><div class="bar lg" style="--c:var(--c-green)"><i style="width:${i.av.toFixed(1)}%"></i></div><p class="hint">${pct(i.av)} pagado · ${money(i.cobrado)} de ${money(i.total)}</p><p class="hint ${i.vencido ? 'neg' : ''}">${esc(estadoMD(c, i))}</p><div class="loan-actions">${!i.pagado ? `<button class="btn" type="button" data-act="medebe-pago" data-id="${c.id}" style="padding-inline:10px">Me pagó</button>` : ''}<button class="btn tinted" type="button" data-act="medebe-mas" data-id="${c.id}" style="padding-inline:10px">Le presté más</button></div></section>`;
+    html += `<div class="stats"><div class="stat"><p class="k">Le prestaste</p><p class="v">${money(i.prestado)}</p></div><div class="stat"><p class="k">Interés</p><p class="v">${esc(interesTxt(c, i))}</p>${i.intPend > 0.005 && i.intCobrado > 0.005 ? `<p class="s">faltan ${money(i.intPend)}</p>` : ''}</div><div class="stat"><p class="k">Te ha pagado</p><p class="v pos">${money(i.cobrado)}</p>${i.intCobrado > 0.005 ? `<p class="s">incluye ${money(i.intCobrado)} de interés</p>` : ''}</div><div class="stat"><p class="k">Fecha límite</p><p class="v ${i.vencido ? 'neg' : ''}">${c.fechaLimite ? esc(fFecha(parseISO(c.fechaLimite))) : 'Sin fecha'}</p><p class="s">${c.fechaLimite ? '' : 'Te paga cuando puede. '}${c.recordarDia ? `Te recuerdo el ${c.recordarDia} de cada mes.` : ''}</p></div></div>`;
+    const fila = (e) => {
+      let ic, t1, sub, act, amt;
+      if (e.k === 'pago') {
+        const g = e.pago, lk = g.movs.some(bloqueado);
+        ic = `<span class="ic" style="--c:var(--c-green)">${IC.check}</span>`; t1 = e.nota || 'Te pagó';
+        sub = fMD(g.fecha) + ' · a ' + nomCta(g.cuentaId) + (g.int > 0.005 ? ` · ${money(g.int)} de interés` : '') + (lk ? ' · conciliado' : '');
+        act = `data-act="medebe-ver-pago" data-id="${c.id}" data-cobro="${esc(g.id)}"`; amt = `<span class="amt pos">${money(e.abono)}<small>queda ${money(e.saldo)}</small></span>`;
+      } else if (e.k === 'int') {
+        ic = '<span class="ic" style="--c:var(--c-purple)">%</span>'; t1 = e.concepto; sub = 'Se suma a lo que te debe';
+        act = `data-act="medebe-editar" data-id="${c.id}"`; amt = `<span class="amt">${money(e.cargo)}<small>debe ${money(e.saldo)}</small></span>`;
+      } else {
+        const x = e.mov, lk = x && bloqueado(x), propia = x && x.nota && x.nota !== 'Préstamo a ' + c.persona ? x.nota : '';
+        ic = icCuenta(c); t1 = propia || 'Le prestaste';
+        sub = fMD(e.fecha) + ' · ' + (x ? 'de ' + nomCta(x.cuentaId) : 'el dinero ya había salido') + (lk ? ' · conciliado' : '');
+        act = `data-act="medebe-ver-mov" data-id="${c.id}" data-mov="${x ? x.id : '_ini'}"`; amt = `<span class="amt">${money(e.cargo)}<small>debe ${money(e.saldo)}</small></span>`;
+      }
+      return `<button class="row" type="button" ${act}>${ic}<span class="rt"><span class="t1">${esc(t1)}</span><span class="t2">${esc(sub)}</span></span>${amt}</button>`;
+    };
+    html += `<section class="section"><div class="sh"><h2>Historial</h2></div><div class="group md-hist">${lib.length ? lib.map(fila).join('') : '<div class="row plain" style="cursor:default"><span class="rt"><span class="t2">Sin movimientos.</span></span></div>'}</div></section>`;
+    html += `<section class="section"><button class="btn block tinted" type="button" data-act="medebe-pdf" data-id="${c.id}">Estado de cuenta (PDF)</button><p class="note">Un PDF con lo que le prestaste, el interés, sus pagos y lo que te debe, para mandárselo a ${esc(c.persona)}. No muestra los nombres de tus cuentas.</p></section>`;
+    return html;
+  }
+
   let filas = [];
   function montarDetalle() {
     const p = S.prestamos.find((x) => x.id === prestAbierto); if (!p) return;
@@ -2303,12 +2432,12 @@
     $('#view').innerHTML = VISTAS[vista][1]();
     if (vista === 'movimientos') montarMovimientos();
     if (vista === 'cuentas' && cuentaAbierta && $('#mov-lista')) montarCuentaDet();
-    if (vista === 'prestamos' && prestAbierto) montarDetalle();
+    if (vista === 'prestamos' && prestAbierto && prestVista !== 'deben') montarDetalle();
     estadoCopia();
   }
   function ir(v) {
     if (!VISTAS[v]) v = 'inicio';
-    if (v === 'prestamos' && vista !== 'prestamos') prestAbierto = null;
+    if (v === 'prestamos' && vista !== 'prestamos') { prestAbierto = null; meDebeAbierto = null; }
     if (v === 'cuentas') { if (cuentaAbierta) { cuentaAbierta = null; filtro.cuenta = ''; filtro.q = ''; filtro.estado = ''; } }
     vista = v;
     try { if (location.hash.slice(1) !== v) history.replaceState(null, '', '#' + v); } catch (e) {}
@@ -2342,7 +2471,11 @@
   // ----- Movimiento -----
   function sheetMov(id, tipoIni, preset = {}) {
     const x0 = id ? S.movimientos.find((m) => m.id === id) : null;
-    const CM = S.cuentas.filter((c) => c.tipo !== 'retiro' && (!c.inactiva || (x0 && (x0.cuentaId === c.id || x0.cuentaDestinoId === c.id))));
+    if (x0) {
+      const pc = [x0.cuentaId, x0.cuentaDestinoId, x0.interesDe].map(cuenta).find((k) => k && k.tipo === 'prestado');
+      if (pc) { if (x0.cobroId) sheetMeDebePago(pc.id, x0.cobroId); else sheetMeDebeMas(pc.id, x0.id); return; }
+    }
+    const CM = S.cuentas.filter((c) => c.tipo !== 'retiro' && ((!c.inactiva && c.tipo !== 'prestado') || (x0 && (x0.cuentaId === c.id || x0.cuentaDestinoId === c.id))));
     if (!CM.length) {
       const hayInact = S.cuentas.some((c) => c.tipo !== 'retiro' && c.inactiva);
       abrirSheet(`${cabeza('Nuevo movimiento', false)}<div class="empty" style="background:var(--sheet-card)">${hayInact ? '<strong>Todas tus cuentas están inactivas</strong>Reactiva una en Cuentas › Cuentas inactivas, o agrega una nueva.' : '<strong>Primero agrega una cuenta</strong>Por ejemplo tu cuenta de cheques, el efectivo o tu tarjeta de crédito.'}<button class="btn small" type="button" data-act="nueva-cuenta">Agregar cuenta</button></div>`);
@@ -2594,7 +2727,7 @@
   }
   function sheetRec(id) {
     const r0 = id ? S.recurrentes.find((x) => x.id === id) : null;
-    const CM = S.cuentas.filter((c) => c.tipo !== 'retiro' && (!c.inactiva || (r0 && (r0.cuentaId === c.id || r0.cuentaDestinoId === c.id))));
+    const CM = S.cuentas.filter((c) => c.tipo !== 'retiro' && ((!c.inactiva && c.tipo !== 'prestado') || (r0 && (r0.cuentaId === c.id || r0.cuentaDestinoId === c.id))));
     if (!CM.length) { sheetMov(null); return; }
     const r = r0;
     let tipo = r ? r.tipo : 'gasto';
@@ -2669,7 +2802,7 @@
       ${c && c.autopago && c.autopago.pendiente ? `<p class="warn-box" style="margin:0">Para registrar el pago automático del ${fCorta(c.autopago.pendiente.venc)}, escribe abajo en «Saldo del último corte» el <b>statement balance</b> del corte del ${fCorta(c.autopago.pendiente.corte)} y toca Guardar.</p>` : ''}
       <div class="group">
         <div class="frow"><label for="a-nombre">Nombre</label><input id="a-nombre" type="text" placeholder="Ej. Chase cheques" value="${c ? esc(c.nombre) : ''}" autocomplete="off" ${esRet ? '' : 'autofocus'}></div>
-        <div class="frow"><label for="a-tipo">Tipo</label><select id="a-tipo">${Object.entries(TIPOS_CUENTA).map(([k, t]) => `<option value="${k}" ${(c ? c.tipo : 'cheques') === k ? 'selected' : ''}>${t.n}</option>`).join('')}</select></div>
+        <div class="frow"><label for="a-tipo">Tipo</label><select id="a-tipo">${Object.entries(TIPOS_CUENTA).filter(([k]) => k !== 'prestado').map(([k, t]) => `<option value="${k}" ${(c ? c.tipo : 'cheques') === k ? 'selected' : ''}>${t.n}</option>`).join('')}</select></div>
         <div class="frow"><label for="a-saldo" id="l-saldo">Saldo actual</label><input id="a-saldo" class="money signed" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" ${esRet ? 'autofocus' : ''} ${saldoLock ? 'disabled' : ''}></div>
         <div class="frow" id="row-corte"><label for="a-corte">Día de corte</label><select id="a-corte">${[0, ...Array.from({ length: 31 }, (_, i) => i + 1)].map((d) => `<option value="${d}" ${(c ? c['diaCorte'] : 0) === d ? 'selected' : ''}>${d ? 'Día ' + d : 'Sin definir'}</option>`).join('')}</select></div>
         <div class="frow" id="row-pago"><label for="a-pago">Día de pago</label><select id="a-pago">${[0, ...Array.from({ length: 31 }, (_, i) => i + 1)].map((d) => `<option value="${d}" ${(c ? c['diaPago'] : 0) === d ? 'selected' : ''}>${d ? 'Día ' + d : 'Sin definir'}</option>`).join('')}</select></div>
@@ -2677,14 +2810,14 @@
         <div class="frow" id="row-lim"><label for="a-lim">Límite de crédito</label><input id="a-lim" class="money" type="text" inputmode="numeric" placeholder="0.00" autocomplete="off" value="${c && c.limite ? fmtNum(c.limite) : ''}"></div>
         <div class="frow" id="row-tasa"><label for="a-tasa">Tasa de interés anual (%)</label><input id="a-tasa" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${c && c.tasaTarjeta ? c.tasaTarjeta : ''}"></div>
         <div class="frow" id="row-min"><label for="a-min">Pago mínimo</label><input id="a-min" class="money" type="text" inputmode="numeric" placeholder="Automático" autocomplete="off" value="${c && c.pagoMinimo ? fmtNum(c.pagoMinimo) : ''}"></div>
-        <div class="frow" id="row-auto"><label for="a-auto">Pago automático</label><select id="a-auto"><option value="">No</option>${S.cuentas.filter((x) => x.tipo !== 'tarjeta' && x.tipo !== 'retiro' && (!x.inactiva || (c && c.autopago && c.autopago.cuentaId === x.id))).map((x) => `<option value="${x.id}" ${c && c.autopago && c.autopago.cuentaId === x.id ? 'selected' : ''}>Desde ${esc(x.nombre)}</option>`).join('')}</select></div>
+        <div class="frow" id="row-auto"><label for="a-auto">Pago automático</label><select id="a-auto"><option value="">No</option>${S.cuentas.filter((x) => x.tipo !== 'tarjeta' && x.tipo !== 'retiro' && x.tipo !== 'prestado' && (!x.inactiva || (c && c.autopago && c.autopago.cuentaId === x.id))).map((x) => `<option value="${x.id}" ${c && c.autopago && c.autopago.cuentaId === x.id ? 'selected' : ''}>Desde ${esc(x.nombre)}</option>`).join('')}</select></div>
       </div>
       ${saldoLock ? `<p class="lock-box">${IC.candado}<span>El saldo tiene candado porque la cuenta está conciliada hasta el ${fechaTxt(parseISO(c.conciliacion.f))}. Se corrige al conciliar el siguiente estado de cuenta.</span></p>` : ''}
       <p class="note" id="a-hint"></p>
       <p class="form-error" id="a-error" role="alert"></p>
       ${esRet && c.historial.length ? `<div style="display:grid; gap:8px"><p class="eyebrow" style="padding:0 16px">Últimas actualizaciones</p><div class="group">${c.historial.slice(-6).reverse().map((h, i, arr) => { const prev = arr[i + 1]; const d = prev ? h.v - prev.v : 0; return `<div class="row plain" style="cursor:default; min-height:48px"><span class="rt"><span class="t1">${esc(cap(fechaTxt(parseISO(h.f), { day: 'numeric', month: 'long', year: 'numeric' })))}</span></span><span class="amt">${money(h.v)}${prev && Math.abs(d) > 0.005 ? `<small class="${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '+' : '−'}${moneyAbs(d)}</small>` : ''}</span></div>`; }).join('')}</div></div>` : ''}
       ${esRet ? `<div class="sheet-actions"><button class="btn block tinted" type="button" id="a-inactiva">${c.inactiva ? 'Reactivar cuenta' : 'Marcar como inactiva'}</button><button class="btn block destructive" type="button" id="a-borrar">Eliminar cuenta</button></div>${notaInactiva}` : ''}
-      ${c && !esRet ? `<div class="sheet-actions">${!c.inactiva && S.cuentas.filter((x) => x.tipo !== 'retiro' && !x.inactiva).length > 1 ? (c.tipo === 'tarjeta' ? (() => { const e = estadoTarjeta(c); return `<button class="btn block" type="button" data-act="transferir" data-hacia="${c.id}" data-monto="${e && e.porPagar > 0.005 ? e.porPagar.toFixed(2) : ''}">Pagar esta tarjeta${e && e.porPagar > 0.005 ? ' · ' + money(e.porPagar) : ''}</button>`; })() : `<button class="btn block" type="button" data-act="transferir" data-desde="${c.id}">Transferir desde esta cuenta</button>`) : ''}${vista === 'cuentas' && cuentaAbierta === c.id ? '' : '<button class="btn block tinted" type="button" id="a-ver">Ver movimientos de esta cuenta</button>'}<button class="btn block tinted" type="button" id="a-inactiva">${c.inactiva ? 'Reactivar cuenta' : 'Marcar como inactiva'}</button><button class="btn block destructive" type="button" id="a-borrar">Eliminar cuenta</button></div>${notaInactiva}` : ''}
+      ${c && !esRet ? `<div class="sheet-actions">${!c.inactiva && S.cuentas.filter((x) => x.tipo !== 'retiro' && x.tipo !== 'prestado' && !x.inactiva).length > 1 ? (c.tipo === 'tarjeta' ? (() => { const e = estadoTarjeta(c); return `<button class="btn block" type="button" data-act="transferir" data-hacia="${c.id}" data-monto="${e && e.porPagar > 0.005 ? e.porPagar.toFixed(2) : ''}">Pagar esta tarjeta${e && e.porPagar > 0.005 ? ' · ' + money(e.porPagar) : ''}</button>`; })() : `<button class="btn block" type="button" data-act="transferir" data-desde="${c.id}">Transferir desde esta cuenta</button>`) : ''}${vista === 'cuentas' && cuentaAbierta === c.id ? '' : '<button class="btn block tinted" type="button" id="a-ver">Ver movimientos de esta cuenta</button>'}<button class="btn block tinted" type="button" id="a-inactiva">${c.inactiva ? 'Reactivar cuenta' : 'Marcar como inactiva'}</button><button class="btn block destructive" type="button" id="a-borrar">Eliminar cuenta</button></div>${notaInactiva}` : ''}
     </div></form>`);
     const pintar = () => {
       const esT = $('#a-tipo', b).value === 'tarjeta', esR = $('#a-tipo', b).value === 'retiro';
@@ -2918,7 +3051,7 @@
           : { e: 'no', corto: 'Sin conciliar', t: 'Sin conciliar en este periodo · última conciliación: ' + fRep(ult.f) })
         : (['cheques', 'ahorro', 'tarjeta'].includes(c.tipo) ? { e: 'no', corto: 'Sin conciliar', t: 'Sin conciliar' } : null);
       return { c, apertura, cierre: run, movs, conc };
-    }).filter((a) => !a.c.inactiva || a.movs.length || Math.abs(a.apertura) >= 0.005 || Math.abs(a.cierre) >= 0.005); // una cuenta inactiva solo sale si tuvo algo en el periodo
+    }).filter((a) => (!a.c.inactiva && a.c.tipo !== 'prestado') || a.movs.length || Math.abs(a.apertura) >= 0.005 || Math.abs(a.cierre) >= 0.005); // una cuenta inactiva (o un préstamo que hiciste) solo sale si tuvo algo en el periodo
     return { tipo, per, ini, fin, titulo, ing, gas, porCat, patIni: patrimonioEn(antes), patFin: patrimonioEn(fin), cuentas };
   }
   const signo$ = (v) => (v < -0.005 ? '−' : '') + fmtNum(Math.abs(v));
@@ -3034,7 +3167,10 @@
       y -= 14;
     });
     nueva();
-    // Ensamblar PDF
+    return ensamblarPDF(paginas, PW, PH);
+  }
+  // Ensamblar el PDF a partir de las páginas (listas de operaciones de dibujo)
+  function ensamblarPDF(paginas, PW, PH) {
     const nPag = paginas.length;
     let next = 3;
     const pageIds = [], contentIds = [];
@@ -3058,6 +3194,54 @@
     const bytes = new Uint8Array(pdf.length);
     for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
     return bytes;
+  }
+  function pdfMeDebe(c) {
+    const PW = 612, PH = 792, M = 48, X1 = PW - M, i = infoMeDebe(c), lib = libroMeDebe(c, i);
+    const cF = 48, cC = 120, rCa = 410, rAb = 487, rSa = 564, wC = rCa - 72 - cC;
+    const paginas = []; let ops = [], y = 0;
+    const nueva = () => { if (ops.length) paginas.push(ops); ops = []; y = PH - M; };
+    const T = (x, str, size, bold, rgb) => { ops.push(`${rgb ? 'q ' + rgb + ' rg ' : ''}BT /${bold ? 'F2' : 'F1'} ${size} Tf ${x.toFixed(1)} ${y.toFixed(1)} Td (${latin1(str)}) Tj ET${rgb ? ' Q' : ''}`); };
+    const TR = (xr, str, size, bold, rgb) => { T(xr - anchoPDF(String(str).replace(/−/g, '-'), size), str, size, bold, rgb); };
+    const linea = (x1, y1, x2, y2, g) => ops.push(`${g != null ? g.toFixed(2) + ' G ' : ''}${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S${g != null ? ' 0 G' : ''}`);
+    const GRIS = '0.42 0.42 0.44', VERDE = '0.10 0.50 0.22', ROJO = '0.75 0.15 0.12';
+    const seccion = (t) => { if (y < M + 40) nueva(); T(cF, t, 12, true); y -= 6; linea(cF, y, X1, y, 0.12); y -= 14; };
+    nueva();
+    T(cF, 'Estado de cuenta del préstamo', 18, true); y -= 20;
+    T(cF, 'Préstamo a: ' + c.persona, 11, false); y -= 14;
+    T(cF, 'Al ' + fRep(hoyISO()), 9, false, GRIS); y -= 24;
+    seccion('Resumen');
+    const res = [['Cantidad prestada', money(i.prestado)]];
+    if (i.intCargo > 0.005) res.push(['Interés acordado' + (c.interes.t === 'pct' ? ` (${c.interes.v}%)` : ''), money(i.intCargo)], ['Total a pagar', money(i.total)]);
+    res.push(['Pagado', money(i.cobrado)]);
+    res.forEach(([k, v]) => { T(cF, k, 10, false); TR(X1, v, 10, false); y -= 15; });
+    linea(cF, y + 9, X1, y + 9, 0.5); y -= 4;
+    T(cF, 'Saldo pendiente', 11, true); TR(X1, money(i.debe), 11, true, i.vencido ? ROJO : null); y -= 17;
+    if (c.fechaLimite) { T(cF, 'Fecha límite de pago', 10, false); TR(X1, fRep(c.fechaLimite), 10, false, i.vencido ? ROJO : null); y -= 15; }
+    if (i.pagado) { T(cF, 'Préstamo liquidado' + (i.ultimoPago ? ' el ' + fRep(i.ultimoPago) : ''), 10, true, VERDE); y -= 15; }
+    if (c.interes.t === 'ninguno') { T(cF, 'Préstamo sin interés.', 9, false, GRIS); y -= 13; }
+    y -= 12;
+    seccion('Movimientos');
+    const enc = () => { T(cF, 'Fecha', 8.5, true); T(cC, 'Concepto', 8.5, true); TR(rCa, 'Cargo', 8.5, true); TR(rAb, 'Abono', 8.5, true); TR(rSa, 'Saldo', 8.5, true); y -= 3; linea(cF, y, X1, y, 0.5); y -= 12; };
+    enc();
+    lib.forEach((e) => {
+      if (y < M + 16) { nueva(); enc(); }
+      T(cF, fRep(e.fecha), 9, false); T(cC, fitPDF(e.concepto, wC, 9), 9, false);
+      if (e.cargo) TR(rCa, money(e.cargo), 9, false);
+      if (e.abono) TR(rAb, money(e.abono), 9, false);
+      TR(rSa, money(e.saldo), 9, false); y -= 13;
+    });
+    if (y < M + 16) nueva();
+    linea(cF, y + 9, X1, y + 9, 0.5);
+    T(cC, 'Saldo pendiente', 9, true); TR(rSa, money(i.debe), 9, true); y -= 13;
+    nueva();
+    return ensamblarPDF(paginas, PW, PH);
+  }
+  async function pdfMeDebeBajar(id) {
+    const c = cuenta(id); if (!c || c.tipo !== 'prestado') return;
+    const h = hoyISO(), nom = slug(c.persona).replace(/^-+|-+$/g, '') || 'persona';
+    let bytes;
+    try { bytes = pdfMeDebe(c); } catch (e) { toast('No se pudo crear el PDF.'); return; }
+    await bajarArchivo(`prestamo-${nom}-${h.slice(5, 7)}-${h.slice(8)}-${h.slice(0, 4)}.pdf`, bytes, 'application/pdf');
   }
   async function guardarPDF() {
     try { const bytes = pdfEstado(reporteDatos(repTipo, repPer)); await bajarArchivo('estado-' + repPer + '.pdf', bytes, 'application/pdf'); }
@@ -3166,6 +3350,18 @@
       const titulo = r.nota || (r.tipo === 'transferencia' && de ? 'Pago a ' + de.nombre : c ? c.nombre : 'Pago programado');
       proximas(r, lim, 30).forEach((f) => { if (f >= hoy) ev.push({ id: 'mf-r-' + r.id + '-' + f, fecha: f, titulo, cuerpo: money(r.monto) + ' · ' + fCorta(f), rec: r }); });
     });
+    S.cuentas.forEach((c) => {
+      if (c.tipo !== 'prestado') return;
+      const i = infoMeDebe(c); if (i.debe <= 0.005) return;
+      if (c.fechaLimite && c.fechaLimite >= hoy && c.fechaLimite <= lim) ev.push({ id: 'mf-md-' + c.id + '-' + c.fechaLimite, fecha: c.fechaLimite, titulo: `Cobrar a ${c.persona}`, cuerpo: `Te debe ${money(i.debe)} · fecha límite ${fCorta(c.fechaLimite)}`, cobro: c });
+      if (c.recordarDia) {
+        const d0 = parseISO(hoy);
+        for (let k = 0; k < 5; k++) {
+          const ym = isoDe(new Date(d0.getFullYear(), d0.getMonth() + k, 1)).slice(0, 7), f = ym + '-' + pad(Math.min(c.recordarDia, diasDelMes(ym)));
+          if (f >= hoy && f <= lim) ev.push({ id: 'mf-mr-' + c.id + '-' + f, fecha: f, titulo: `${c.persona} te debe ${money(i.debe)}`, cuerpo: 'Recordatorio mensual para cobrar', cobro: c, diaExacto: true });
+        }
+      }
+    });
     return ev.sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
   const cfgAvisos = () => { const c = lsGet('avisos_pago') || {}; return { on: !!c.on, dias: [0, 1, 2, 3, 5].includes(c.dias) ? c.dias : 2 }; };
@@ -3176,8 +3372,9 @@
     tAvisos = setTimeout(async () => {
       const cf = cfgAvisos(), ahora = new Date();
       const lista = !cf.on ? [] : eventosPago(120).map((e) => {
-        const d = parseISO(e.fecha); d.setDate(d.getDate() - cf.dias); d.setHours(9, 0, 0, 0);
-        return { id: e.id, titulo: e.titulo, cuerpo: (cf.dias === 0 ? 'Hoy · ' : cf.dias === 1 ? 'Mañana · ' : `En ${cf.dias} días · `) + e.cuerpo, cuando: isoDe(d) + 'T09:00', t: d };
+        const dd = e.diaExacto ? 0 : cf.dias; // el recordatorio mensual para cobrar llega el mismo día que elegiste
+        const d = parseISO(e.fecha); d.setDate(d.getDate() - dd); d.setHours(9, 0, 0, 0);
+        return { id: e.id, titulo: e.titulo, cuerpo: (dd === 0 ? 'Hoy · ' : dd === 1 ? 'Mañana · ' : `En ${dd} días · `) + e.cuerpo, cuando: isoDe(d) + 'T09:00', t: d };
       }).filter((e) => e.t > ahora).slice(0, 60).map(({ t, ...e }) => e);
       try { const ok = await nativoGuardar('recordatorios', 'recordatorios.json', JSON.stringify(lista), 'application/json'); if (cf.on && !ok && inmediato) toast('Activa las notificaciones de Mis Finanzas en Configuración del iPhone.'); } catch (e) {}
     }, inmediato ? 50 : 4000);
@@ -3187,7 +3384,7 @@
     const sello = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
     const alarma = (txt) => ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + escI(txt), 'TRIGGER:' + (dias === 0 ? '' : '-') + 'PT' + Math.abs(dias * 24 - 9) + 'H', 'END:VALARM'];
     const ev = [], vistos = new Set();
-    eventosPago(400).forEach((e) => {
+    eventosPago(400).filter((e) => e.tarjeta || e.rec).forEach((e) => {
       const clave = e.tarjeta ? 't' + e.tarjeta.id : 'r' + e.rec.id;
       if (vistos.has(clave)) return; vistos.add(clave);
       let rrule;
@@ -3219,8 +3416,8 @@
       <div style="display:grid; gap:8px"><p class="eyebrow" style="padding:0 16px">Recordatorios de pagos</p><div class="group">
         ${nativo ? `<div class="frow"><label for="z-av" class="lbl-w">Avisarme antes de cada pago</label><input id="z-av" class="switch" type="checkbox" ${cfgAvisos().on ? 'checked' : ''}></div>` : ''}
         <div class="frow"><label for="z-avd">Cuándo</label><select id="z-avd">${[[0, 'El mismo día'], [1, '1 día antes'], [2, '2 días antes'], [3, '3 días antes'], [5, '5 días antes']].map(([v, n]) => `<option value="${v}" ${cfgAvisos().dias === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-        <button class="row plain" type="button" id="z-cal"><span class="rt"><span class="t1" style="color:var(--tint)">Agregar mis pagos al Calendario</span><span class="t2">${(() => { const n = new Set(eventosPago(400).map((e) => (e.tarjeta ? 't' + e.tarjeta.id : 'r' + e.rec.id))).size; return n ? n + (n === 1 ? ' pago que se repite' : ' pagos que se repiten') : 'Todavía no tienes pagos con fecha'; })()}</span></span></button>
-      </div><p class="note">${nativo ? 'Te llega una notificación a las 9 de la mañana antes de que venza cada tarjeta y cada pago programado. ' : ''}«Agregar al Calendario» descarga un archivo con tus tarjetas y pagos programados que se repiten cada mes, con su alarma; ábrelo y toca «Agregar todo». Si cambias tus pagos, bórralos del Calendario y vuelve a agregarlos.</p></div>
+        <button class="row plain" type="button" id="z-cal"><span class="rt"><span class="t1" style="color:var(--tint)">Agregar mis pagos al Calendario</span><span class="t2">${(() => { const n = new Set(eventosPago(400).filter((e) => e.tarjeta || e.rec).map((e) => (e.tarjeta ? 't' + e.tarjeta.id : 'r' + e.rec.id))).size; return n ? n + (n === 1 ? ' pago que se repite' : ' pagos que se repiten') : 'Todavía no tienes pagos con fecha'; })()}</span></span></button>
+      </div><p class="note">${nativo ? 'Te llega una notificación a las 9 de la mañana antes de que venza cada tarjeta y cada pago programado, y para cobrar lo que te deben (en su fecha límite o el día que elegiste). ' : ''}«Agregar al Calendario» descarga un archivo con tus tarjetas y pagos programados que se repiten cada mes, con su alarma; ábrelo y toca «Agregar todo». Si cambias tus pagos, bórralos del Calendario y vuelve a agregarlos.</p></div>
       ${cifradoOk ? `<div style="display:grid; gap:8px"><p class="eyebrow" style="padding:0 16px">Seguridad</p><div class="group">
         <div class="frow"><label for="z-lock" class="lbl-w">Bloquear con código</label><input id="z-lock" class="switch" type="checkbox" ${lk ? 'checked' : ''}></div>
         ${lk && bioOk ? `<div class="frow"><label for="z-bio" class="lbl-w">Usar Face ID o Touch ID</label><input id="z-bio" class="switch" type="checkbox" ${lk.bio ? 'checked' : ''}></div>` : ''}
@@ -3395,6 +3592,210 @@
     });
   }
 
+  // ----- Hojas de «Lo que me deben» -----
+  const ctasMD = (incl) => S.cuentas.filter((k) => k.tipo !== 'retiro' && k.tipo !== 'prestado' && (!k.inactiva || k.id === incl));
+  const opsMD = (sel, incl) => ctasMD(incl).map((k) => `<option value="${k.id}" ${sel === k.id ? 'selected' : ''}>${esc(k.nombre)}${k.inactiva ? ' (inactiva)' : ''}</option>`).join('');
+  const ctaDefMD = () => { const l = ctasMD(); return ((l.find((k) => k.tipo === 'cheques') || l.find((k) => k.tipo !== 'tarjeta') || l[0]) || {}).id || ''; };
+  const candadoEn = (cid, fecha) => { const k = cuenta(cid); return k && k.conciliacion && fecha <= k.conciliacion.f ? `${k.nombre} ya está conciliada hasta el ${fechaTxt(parseISO(k.conciliacion.f))} y ese periodo tiene candado. Usa una fecha posterior o deshaz esa conciliación.` : ''; };
+  const movPrestamo = (c, de, monto, fecha) => ({ id: nuevoId('m'), tipo: 'transferencia', monto, cuentaId: de, cuentaDestinoId: c.id, categoriaId: null, partes: null, fecha, nota: 'Préstamo a ' + c.persona, posteado: false, recurrenteId: null, autopagoDe: null, creado: new Date().toISOString() });
+  const opNinguna = (sel) => `<option value="" ${sel ? 'selected' : ''}>Ninguna · ya había salido antes</option>`;
+  function asegurarCatInt() { if (!cat(CAT_INT_COB)) S.categorias.push({ id: CAT_INT_COB, nombre: 'Intereses cobrados', tipo: 'ingreso', grupo: 'ingreso', color: 'green', presupuesto: 0, sistema: false, icono: '' }); }
+  function sheetMeDebe(id) {
+    const c = id ? S.cuentas.find((k) => k.id === id && k.tipo === 'prestado') : null;
+    if (id && !c) return;
+    const it = c ? c.interes : { t: 'ninguno', v: 0 }, base = c ? infoMeDebe(c).prestado : 0;
+    const dias = `<option value="0">No</option>` + Array.from({ length: 31 }, (_, k) => `<option value="${k + 1}" ${c && c.recordarDia === k + 1 ? 'selected' : ''}>El ${k + 1} de cada mes</option>`).join('');
+    const de0 = ctaDefMD();
+    const b = abrirSheet(`<form id="form-md" novalidate>${cabeza(c ? 'Editar préstamo' : 'Le presté a alguien')}<div style="display:grid; gap:18px">
+      ${c ? '' : '<div class="monto"><span>$</span><input id="md-monto" class="money" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" aria-label="Cantidad que prestaste" autofocus></div>'}
+      <div class="group">
+        <div class="frow"><label for="md-persona">A quién</label><input id="md-persona" type="text" autocapitalize="words" autocomplete="off" placeholder="Nombre" value="${c ? esc(c.persona) : ''}"></div>
+        ${c ? '' : `<div class="frow"><label for="md-fecha">Fecha</label><input id="md-fecha" type="date" value="${hoyISO()}"></div>
+        <div class="frow"><label for="md-de">Salió de</label><select id="md-de">${opsMD(de0)}${opNinguna(!de0)}</select></div>`}
+        <div class="frow"><label for="md-nota">Nota</label><input id="md-nota" type="text" autocomplete="off" placeholder="Opcional: para qué fue" value="${c ? esc(c.nota) : ''}"></div>
+      </div>
+      ${c ? '' : '<p class="note" style="margin-top:-10px">Se descuenta de la cuenta que elijas, pero no cuenta como gasto. Si se lo prestaste hace tiempo y ese dinero ya no está en tu cuenta, elige «Ninguna».</p>'}
+      <div class="group">
+        <div class="frow"><label for="md-it">Interés</label><select id="md-it"><option value="ninguno">Sin interés</option><option value="pct">Porcentaje</option><option value="monto">Cantidad fija</option></select></div>
+        <div class="frow" id="md-iprow"><label for="md-ipct">Porcentaje (%)</label><input id="md-ipct" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${it.t === 'pct' ? it.v : ''}"></div>
+        <div class="frow" id="md-imrow"><label for="md-imonto">Cantidad de interés</label><input id="md-imonto" class="money" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${it.t === 'monto' ? fmtNum(it.v) : ''}"></div>
+        <div class="frow"><label for="md-lim">Fecha límite</label><input id="md-lim" type="date" value="${c ? c.fechaLimite : ''}"></div>
+        <div class="frow"><label for="md-rec">Recordarme</label><select id="md-rec">${dias}</select></div>
+      </div>
+      <p class="note" id="md-hint" style="margin-top:-10px"></p>
+      ${c ? `<div class="group"><div class="frow"><label for="md-pat" class="lbl-w">Contar en mi patrimonio</label><input id="md-pat" class="switch" type="checkbox" ${!c.fueraPatrimonio ? 'checked' : ''}></div></div><p class="note" style="margin-top:-10px">Apágalo si crees que no te va a pagar: deja de sumar en tu patrimonio, pero el préstamo sigue aquí con su historial.</p>` : ''}
+      <p class="form-error" id="md-error" role="alert"></p>
+      ${c ? '<p class="note" style="margin:0 4px">Para cambiar una cantidad o una fecha, tócala en el historial del préstamo.</p><button class="btn block destructive" type="button" id="md-borrar">Eliminar préstamo</button>' : ''}
+    </div></form>`);
+    const pintar = () => {
+      const t = $('#md-it', b).value;
+      $('#md-iprow', b).hidden = t !== 'pct'; $('#md-imrow', b).hidden = t !== 'monto';
+      const m = c ? base : red2(parseMonto(($('#md-monto', b) || {}).value) || 0), v = t === 'pct' ? parseMonto($('#md-ipct', b).value) : t === 'monto' ? parseMonto($('#md-imonto', b).value) : 0;
+      const int = t === 'pct' ? red2(m * (v || 0) / 100) : t === 'monto' ? red2(v || 0) : 0;
+      $('#md-hint', b).textContent = (t !== 'ninguno' && m > 0 && int > 0 ? `En total te pagaría ${money(m + int)} (${money(m)} prestado + ${money(int)} de interés). El interés cuenta como ingreso cuando te lo pagan. ` : '') + 'Si te paga cuando puede, deja la fecha límite vacía. ' + (nativo ? 'Te llega una notificación en la fecha límite y, si eliges un día, cada mes para cobrarle.' : 'En la app del iPhone te llega una notificación en la fecha límite y el día que elijas.');
+    };
+    $('#md-it', b).value = it.t; pintar();
+    $('#md-it', b).addEventListener('change', pintar);
+    b.querySelector('form').addEventListener('input', () => setTimeout(pintar, 0));
+    $('#form-md', b).addEventListener('submit', (e) => {
+      e.preventDefault();
+      const persona = $('#md-persona', b).value.trim().replace(/\s+/g, ' '), itT = $('#md-it', b).value;
+      const itV = itT === 'pct' ? parseMonto($('#md-ipct', b).value) : itT === 'monto' ? parseMonto($('#md-imonto', b).value) : 0;
+      const lim = $('#md-lim', b).value, rec = +$('#md-rec', b).value || 0, nota = $('#md-nota', b).value.trim();
+      const monto = c ? 0 : red2(parseMonto($('#md-monto', b).value)), fecha = c ? '' : $('#md-fecha', b).value, de = c ? '' : $('#md-de', b).value;
+      let err = '';
+      if (!c && !(monto > 0)) err = 'Escribe cuánto le prestaste.';
+      else if (!persona) err = 'Escribe a quién le prestaste.';
+      else if (!c && !fecha) err = 'Elige la fecha en que le prestaste.';
+      else if (itT !== 'ninguno' && !(itV > 0)) err = itT === 'pct' ? 'Escribe el porcentaje de interés, o elige «Sin interés».' : 'Escribe la cantidad de interés, o elige «Sin interés».';
+      else if (itT === 'pct' && itV > 1000) err = 'Revisa el porcentaje de interés.';
+      else if (!c && de) err = candadoEn(de, fecha);
+      if (err) { $('#md-error', b).textContent = err; return; }
+      const interes = { t: itT, v: itT === 'ninguno' ? 0 : red2(itV) };
+      if (c) {
+        const viejo = c.persona;
+        Object.assign(c, { persona, nombre: 'Préstamo a ' + persona, interes, fechaLimite: lim, recordarDia: rec, nota, fueraPatrimonio: !$('#md-pat', b).checked });
+        if (viejo !== persona) {
+          const mapa = { ['Préstamo a ' + viejo]: 'Préstamo a ' + persona, ['Pago de ' + viejo]: 'Pago de ' + persona, ['Interés de ' + viejo]: 'Interés de ' + persona };
+          S.movimientos.forEach((x) => { if ((x.cuentaId === c.id || x.cuentaDestinoId === c.id || x.interesDe === c.id) && mapa[x.nota]) x.nota = mapa[x.nota]; });
+        }
+      } else {
+        const nc = { id: nuevoId('a'), nombre: 'Préstamo a ' + persona, tipo: 'prestado', inactiva: false, saldoInicial: de ? 0 : monto, limite: 0, creado: new Date().toISOString(), historial: [], diaPago: 0, diaCorte: 0, saldoCorte: null, autopago: null, tasaTarjeta: 0, pagoMinimo: 0, conciliaciones: [], conciliacion: null, persona, interes, fechaLimite: lim, recordarDia: rec, nota, fueraPatrimonio: false, prestadoEl: de ? '' : fecha, concBorrador: null };
+        S.cuentas.push(nc);
+        if (de) S.movimientos.push(movPrestamo(nc, de, monto, fecha));
+      }
+      prestVista = 'deben';
+      guardar(); cerrarSheet(); toast(c ? 'Préstamo actualizado' : 'Préstamo registrado'); render();
+    });
+    if (c) $('#md-borrar', b).addEventListener('click', async () => {
+      const ms = S.movimientos.filter((x) => x.cuentaId === c.id || x.cuentaDestinoId === c.id || x.interesDe === c.id);
+      if (ms.some((x) => bloqueado(x))) { $('#md-error', b).textContent = 'Este préstamo tiene movimientos conciliados con tu banco (tienen candado), así que no se puede eliminar. Deshaz esa conciliación primero.'; return; }
+      if (!(await confirmar('¿Eliminar préstamo?', `Se borra el préstamo a ${c.persona} con todo su historial. ${ms.length ? 'Lo que salió de tus cuentas y los pagos que recibiste también se quitan de esas cuentas, así que sus saldos cambian.' : ''}`))) return;
+      S.movimientos = S.movimientos.filter((x) => !ms.includes(x)); S.cuentas = S.cuentas.filter((k) => k.id !== c.id); meDebeAbierto = null;
+      guardar(); cerrarSheet(); toast('Préstamo eliminado'); render();
+    });
+  }
+  // Le presté más (nuevo) o cambiar una cantidad que le prestaste (movId = id del movimiento, o «_ini» si no salió de ninguna cuenta)
+  function sheetMeDebeMas(cid, movId) {
+    const c = cuenta(cid); if (!c || c.tipo !== 'prestado') return;
+    const esIni = movId === '_ini' && c.saldoInicial > 0.005, x = movId && movId !== '_ini' ? S.movimientos.find((m) => m.id === movId) : null;
+    if (movId && !esIni && !x) return;
+    const editar = esIni || !!x, lock = !!x && bloqueado(x), dis = lock ? 'disabled' : '';
+    const monto0 = esIni ? c.saldoInicial : x ? x.monto : 0, fecha0 = esIni ? (c.prestadoEl || String(c.creado).slice(0, 10)) : x ? x.fecha : hoyISO(), de0 = esIni ? '' : x ? x.cuentaId : ctaDefMD();
+    const b = abrirSheet(`<form id="form-mdm" novalidate>${cabeza(editar ? 'Préstamo a ' + c.persona : 'Le presté más a ' + c.persona, !lock)}<div style="display:grid; gap:18px">
+      <div class="monto"><span>$</span><input id="mdm-monto" class="money" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" aria-label="Cantidad" value="${monto0 ? fmtNum(monto0) : ''}" ${lock ? 'disabled' : 'autofocus'}></div>
+      <div class="group">
+        <div class="frow"><label for="mdm-fecha">Fecha</label><input id="mdm-fecha" type="date" value="${fecha0}" ${dis}></div>
+        <div class="frow"><label for="mdm-de">Salió de</label><select id="mdm-de" ${dis}>${opsMD(de0, de0)}${opNinguna(!de0)}</select></div>
+      </div>
+      <p class="note" style="margin-top:-10px">Se descuenta de la cuenta que elijas y se suma a lo que te debe; no cuenta como gasto. Elige «Ninguna» si ese dinero salió antes de que llevaras tus cuentas aquí.</p>
+      <p class="form-error" id="mdm-error" role="alert"></p>
+      ${lock ? `<p class="lock-box">${IC.candado}<span><b>Conciliado</b> con el estado de cuenta de ${esc(cuenta(x.cuentaId) ? cuenta(x.cuentaId).nombre : 'tu banco')}. Ya no se puede cambiar ni eliminar. Para cambiarlo, deshaz esa conciliación.</span></p>` : ''}
+      ${editar && !lock ? '<button class="btn block destructive" type="button" id="mdm-borrar">Eliminar</button>' : ''}
+    </div></form>`);
+    const sin = esIni ? { ini: true } : x ? { mov: x.id } : {};
+    $('#form-mdm', b).addEventListener('submit', (e) => {
+      e.preventDefault(); if (lock) return;
+      const monto = red2(parseMonto($('#mdm-monto', b).value)), fecha = $('#mdm-fecha', b).value, de = $('#mdm-de', b).value;
+      let err = '';
+      if (!(monto > 0)) err = 'Escribe una cantidad mayor a 0.';
+      else if (!fecha) err = 'Elige la fecha.';
+      else if (de && !(x && x.cuentaId === de && x.fecha === fecha)) err = candadoEn(de, fecha);
+      if (!err) { const i = infoMeDebe(c, sin); if (i.capital + monto < -0.005) err = `Ya te pagó más que eso. Escribe al menos ${money(-i.capital)}, o elimina primero alguno de sus pagos.`; }
+      if (err) { $('#mdm-error', b).textContent = err; return; }
+      if (x && de) Object.assign(x, { monto, fecha, posteado: x.cuentaId === de ? x.posteado : false, cuentaId: de });
+      else {
+        if (x) S.movimientos = S.movimientos.filter((m) => m.id !== x.id);
+        if (esIni) c.saldoInicial = 0;
+        if (de) S.movimientos.push(movPrestamo(c, de, monto, fecha));
+        else { c.saldoInicial = red2(c.saldoInicial + monto); c.prestadoEl = !c.prestadoEl || esIni || fecha < c.prestadoEl ? fecha : c.prestadoEl; }
+      }
+      guardar(); cerrarSheet(); toast(editar ? 'Préstamo actualizado' : 'Listo, se sumó a lo que te debe'); render();
+    });
+    if (editar && !lock) $('#mdm-borrar', b).addEventListener('click', async () => {
+      const i = infoMeDebe(c, sin);
+      if (i.capital < -0.005) { $('#mdm-error', b).textContent = 'No se puede eliminar: ya te pagó más de lo que quedaría prestado. Elimina primero alguno de sus pagos.'; return; }
+      if (!(await confirmar('¿Eliminar esta cantidad?', `Se quita ${money(monto0)} de lo que te debe${x ? ` y el dinero regresa a ${cuenta(x.cuentaId) ? cuenta(x.cuentaId).nombre : 'tu cuenta'}` : ''}.`))) return;
+      if (x) S.movimientos = S.movimientos.filter((m) => m.id !== x.id); else c.saldoInicial = 0;
+      guardar(); cerrarSheet(); toast('Eliminado'); render();
+    });
+  }
+  // Me pagó (nuevo) o ver / cambiar un pago (cobroId)
+  function sheetMeDebePago(cid, cobroId) {
+    const c = cuenta(cid); if (!c || c.tipo !== 'prestado') return;
+    const i0 = infoMeDebe(c), p0 = cobroId ? i0.pagos.find((g) => g.id === cobroId) : null;
+    if (cobroId && !p0) return;
+    const i = p0 ? infoMeDebe(c, { cobro: p0.id }) : i0, lock = !!p0 && p0.movs.some((x) => bloqueado(x)), dis = lock ? 'disabled' : '';
+    if (!ctasMD(p0 && p0.cuentaId).length) {
+      abrirSheet(`${cabeza('Me pagó', false)}<div class="empty" style="background:var(--sheet-card)"><strong>Primero agrega una cuenta</strong>Para anotar un pago necesitas la cuenta donde lo recibiste, por ejemplo tu efectivo o tu cuenta de cheques.<button class="btn small" type="button" data-act="nueva-cuenta">Agregar cuenta</button></div>`);
+      return;
+    }
+    const ult = i0.pagos.length ? i0.pagos[i0.pagos.length - 1].cuentaId : '', cta0 = p0 ? p0.cuentaId : (ult && ctasMD().some((k) => k.id === ult) ? ult : ctaDefMD());
+    const conInt = i.intPend > 0.005 || (!!p0 && p0.int > 0.005);
+    const tm0 = p0 && (p0.movs.find((x) => x.interesDe !== c.id) || p0.movs[0]);
+    const nota0 = tm0 && tm0.nota && tm0.nota !== 'Pago de ' + c.persona && tm0.nota !== 'Interés de ' + c.persona ? tm0.nota.replace(/ \(interés\)$/, '') : '';
+    const b = abrirSheet(`<form id="form-mdp" novalidate>${cabeza(p0 ? 'Pago de ' + c.persona : c.persona + ' me pagó', !lock)}<div style="display:grid; gap:18px">
+      <div class="monto"><span>$</span><input id="mdp-monto" class="money" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" aria-label="Cantidad que te pagó" value="${p0 ? fmtNum(p0.total) : ''}" ${lock ? 'disabled' : 'autofocus'}></div>
+      ${!lock && i.debe > 0.005 ? `<button class="btn small tinted" type="button" id="mdp-todo" style="justify-self:center; margin-top:-8px">Me pagó todo: ${money(i.debe)}</button>` : ''}
+      <div class="group">
+        <div class="frow"><label for="mdp-fecha">Fecha</label><input id="mdp-fecha" type="date" value="${p0 ? p0.fecha : hoyISO()}" ${dis}></div>
+        <div class="frow"><label for="mdp-cta">Lo recibiste en</label><select id="mdp-cta" ${dis}>${opsMD(cta0, p0 && p0.cuentaId)}</select></div>
+        ${conInt ? `<div class="frow"><label for="mdp-int">De eso, interés</label><input id="mdp-int" class="money" type="text" inputmode="numeric" autocomplete="off" placeholder="0.00" value="${p0 && p0.int > 0.005 ? fmtNum(p0.int) : ''}" ${dis}></div>` : ''}
+        <div class="frow"><label for="mdp-nota">Nota</label><input id="mdp-nota" type="text" autocomplete="off" placeholder="Opcional" value="${esc(nota0)}" ${dis}></div>
+      </div>
+      <p class="note" id="mdp-hint" style="margin-top:-10px"></p>
+      <p class="form-error" id="mdp-error" role="alert"></p>
+      ${lock ? `<p class="lock-box">${IC.candado}<span><b>Conciliado</b> con el estado de cuenta de ${esc(cuenta(p0.cuentaId) ? cuenta(p0.cuentaId).nombre : 'tu banco')}. Este pago ya no se puede cambiar ni eliminar. Para cambiarlo, deshaz esa conciliación.</span></p>` : ''}
+      ${p0 && !lock ? '<button class="btn block destructive" type="button" id="mdp-borrar">Eliminar este pago</button>' : ''}
+    </div></form>`);
+    let intTocado = !!p0;
+    const leer = () => ({ P: red2(parseMonto($('#mdp-monto', b).value) || 0), I: conInt ? red2(parseMonto($('#mdp-int', b).value) || 0) : 0 });
+    const autoInt = () => {
+      if (!conInt || intTocado || lock) return;
+      const { P } = leer(), v = i.intPend <= 0.005 || !(P > 0) ? 0 : P >= i.debe - 0.005 ? i.intPend : Math.min(i.intPend, red2(P * i.intPend / i.debe));
+      $('#mdp-int', b).value = v > 0.005 ? fmtNum(v) : '';
+    };
+    const hint = () => {
+      const { P, I } = leer();
+      $('#mdp-hint', b).textContent = !(P > 0) || P > i.debe + 0.005
+        ? `Te debe ${money(i.debe)}${i.intPend > 0.005 ? ` (${money(i.capital)} de lo que le prestaste + ${money(i.intPend)} de interés)` : ''}.`
+        : `Después de este pago te deberá ${money(red2(i.debe - P))}. ` + (I > 0.005 ? `${money(I)} cuentan como ingreso por interés; el resto solo regresa a tu cuenta.` : 'No cuenta como ingreso: es tu dinero que regresa.');
+    };
+    autoInt(); hint();
+    $('#mdp-monto', b).addEventListener('input', () => setTimeout(() => { autoInt(); hint(); }, 0));
+    if (conInt) $('#mdp-int', b).addEventListener('input', () => { intTocado = true; setTimeout(hint, 0); });
+    if ($('#mdp-todo', b)) $('#mdp-todo', b).addEventListener('click', () => { $('#mdp-monto', b).value = fmtNum(i.debe); intTocado = false; autoInt(); hint(); });
+    $('#form-mdp', b).addEventListener('submit', (e) => {
+      e.preventDefault(); if (lock) return;
+      const { P, I } = leer(), fecha = $('#mdp-fecha', b).value, cta = $('#mdp-cta', b).value, nota = $('#mdp-nota', b).value.trim();
+      let err = '';
+      if (!(P > 0)) err = 'Escribe cuánto te pagó.';
+      else if (!fecha) err = 'Elige la fecha.';
+      else if (!cta) err = 'Elige la cuenta donde lo recibiste.';
+      else if (P > i.debe + 0.005) err = `Te debe ${money(i.debe)}. Escribe esa cantidad o menos.`;
+      else if (I > P + 0.005) err = 'El interés no puede ser más que el pago.';
+      else if (I > i.intPend + 0.005) err = i.intPend > 0.005 ? `De interés solo le falta pagarte ${money(i.intPend)}.` : 'Ya te pagó todo el interés acordado.';
+      else if (red2(P - I) > i.capital + 0.005) err = `De lo que le prestaste solo falta ${money(i.capital)}; el resto tiene que ser interés.`;
+      else if (!(p0 && p0.cuentaId === cta && p0.fecha === fecha)) err = candadoEn(cta, fecha);
+      if (err) { $('#mdp-error', b).textContent = err; return; }
+      const cap = red2(P - I), id = p0 ? p0.id : nuevoId('cb'), ahora = new Date().toISOString();
+      const tmv = p0 && p0.movs.find((x) => x.interesDe !== c.id), imv = p0 && p0.movs.find((x) => x.interesDe === c.id);
+      if (p0) S.movimientos = S.movimientos.filter((x) => x.cobroId !== p0.id);
+      if (cap > 0.005) S.movimientos.push({ id: tmv ? tmv.id : nuevoId('m'), tipo: 'transferencia', monto: cap, cuentaId: c.id, cuentaDestinoId: cta, categoriaId: null, partes: null, fecha, nota: nota || 'Pago de ' + c.persona, posteado: tmv && tmv.cuentaDestinoId === cta ? tmv.posteado : false, recurrenteId: null, autopagoDe: null, cobroId: id, creado: tmv ? tmv.creado : ahora });
+      if (I > 0.005) {
+        asegurarCatInt();
+        S.movimientos.push({ id: imv ? imv.id : nuevoId('m'), tipo: 'ingreso', monto: I, cuentaId: cta, cuentaDestinoId: null, categoriaId: imv && cat(imv.categoriaId) ? imv.categoriaId : CAT_INT_COB, partes: null, fecha, nota: nota ? nota + ' (interés)' : 'Interés de ' + c.persona, posteado: imv && imv.cuentaId === cta ? imv.posteado : false, recurrenteId: null, autopagoDe: null, cobroId: id, interesDe: c.id, creado: imv ? imv.creado : ahora });
+      }
+      const fin = infoMeDebe(c);
+      guardar(); cerrarSheet(); toast(p0 ? 'Pago actualizado' : fin.pagado ? `¡${c.persona} ya te pagó todo!` : `Anotado. Te debe ${money(fin.debe)}`); render();
+    });
+    if (p0 && !lock) $('#mdp-borrar', b).addEventListener('click', async () => {
+      if (!(await confirmar('¿Eliminar este pago?', `Se quita el pago de ${money(p0.total)} del ${fechaTxt(parseISO(p0.fecha))}: vuelve a deberte esa cantidad y se descuenta de ${cuenta(p0.cuentaId) ? cuenta(p0.cuentaId).nombre : 'la cuenta donde lo recibiste'}.`))) return;
+      S.movimientos = S.movimientos.filter((x) => x.cobroId !== p0.id);
+      guardar(); cerrarSheet(); toast('Pago eliminado'); render();
+    });
+  }
+
   // ================= Copia de seguridad =================
   async function armarCopia() {
     const { claveCopia, ...cfg } = S.config;
@@ -3497,7 +3898,7 @@
     'sus-ver': (t) => sheetSusVer(+t.dataset.i),
     'sus-volver': () => sheetSuscripciones(),
     'desglose': (t) => sheetDesglose(t.dataset.k, { ym: t.dataset.ym, g: t.dataset.g, id: t.dataset.id }),
-    'ir-prest': (t) => { cerrarSheet(); ir('prestamos'); prestAbierto = t.dataset.id; render(); window.scrollTo(0, 0); },
+    'ir-prest': (t) => { cerrarSheet(); prestVista = 'debo'; ir('prestamos'); prestAbierto = t.dataset.id; render(); window.scrollTo(0, 0); },
     'ver-mov-cuenta': (t) => abrirCuenta(t.dataset.id),
     'abrir-cuenta': (t) => abrirCuenta(t.dataset.id),
     'cuadre': (t) => sheetCuadre(t.dataset.id),
@@ -3524,6 +3925,15 @@
     'nuevo-prest': () => sheetPrest(null), 'editar-prest': (t) => sheetPrest(t.dataset.id),
     'abrir-prest': (t) => { prestAbierto = t.dataset.id; render(); window.scrollTo(0, 0); },
     'prest-volver': () => { prestAbierto = null; render(); window.scrollTo(0, 0); },
+    'prest-vista': (t) => { prestVista = t.dataset.v; prestAbierto = null; meDebeAbierto = null; render(); window.scrollTo(0, 0); },
+    'ver-medeben': () => { cerrarSheet(); prestVista = 'deben'; meDebeAbierto = null; ir('prestamos'); },
+    'abrir-medebe': (t) => { cerrarSheet(); prestVista = 'deben'; ir('prestamos'); meDebeAbierto = t.dataset.id; render(); window.scrollTo(0, 0); },
+    'medebe-volver': () => { meDebeAbierto = null; render(); window.scrollTo(0, 0); },
+    'nuevo-medebe': () => sheetMeDebe(null), 'medebe-editar': (t) => sheetMeDebe(t.dataset.id),
+    'medebe-pago': (t) => sheetMeDebePago(t.dataset.id), 'medebe-mas': (t) => sheetMeDebeMas(t.dataset.id),
+    'medebe-ver-pago': (t) => sheetMeDebePago(t.dataset.id, t.dataset.cobro), 'medebe-ver-mov': (t) => sheetMeDebeMas(t.dataset.id, t.dataset.mov),
+    'medebe-pdf': (t) => pdfMeDebeBajar(t.dataset.id),
+    'ver-pagados-md': () => { verPagadosMD = !verPagadosMD; render(); },
     'cerrar-sheet': () => cerrarSheet(),
     'guardar-copia': () => guardarCopia(),
     'reporte': () => sheetReporte(),
