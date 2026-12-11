@@ -329,8 +329,8 @@
   @keyframes sube { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
   @media (min-width: 700px) { .sheet-wrap { align-items: center; padding: 24px; } .sheet { border-radius: 14px; max-height: 88vh; padding-bottom: 24px; } }
   @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } .g-fill { transition: none; } }
-  .sheet-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; position: sticky; top: 0; background: var(--sheet-bg); padding: 14px 0 8px; z-index: 2; }
-  .sheet-head h2 { font: 600 calc(17px * var(--tz, 1)) var(--font); text-align: center; }
+  .sheet-head { display: grid; grid-template-columns: 1fr minmax(0, max-content) 1fr; column-gap: 10px; align-items: center; position: sticky; top: 0; background: var(--sheet-bg); padding: 14px 0 8px; z-index: 2; }
+  .sheet-head h2 { font: 600 calc(17px * var(--tz, 1)) var(--font); text-align: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sheet-head > :last-child { justify-self: end; }
   .sheet-head > :first-child { justify-self: start; }
   .frow { display: flex; align-items: center; gap: 12px; padding: 0 16px; min-height: 50px; position: relative; }
@@ -342,6 +342,8 @@
   .frow.col > label { width: auto; }
   .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--fill); border-radius: 9px; padding: 2px; }
   .seg button { border: 0; background: none; padding: 7px 6px; border-radius: 7px; font: 500 min(calc(14px * var(--tz, 1)), 4.6vw) var(--font); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--label); cursor: pointer; }
+  .d-mes > summary { list-style: none; }
+  .d-mes > summary::-webkit-details-marker { display: none; }
   .seg button.on { background: var(--seg-on); box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 3px 1px rgba(0, 0, 0, .04); font-weight: 600; }
   #print-area { display: none; }
   .rep { background: #fff; color: #1c1c1e; padding: 20px; font: 400 calc(13px * var(--tz, 1)) var(--font); }
@@ -776,6 +778,8 @@
       return { id: String(r.id), tipo, monto: Math.abs(num(r.monto)), cuentaId: r.cuentaId, cuentaDestinoId: tipo === 'transferencia' && ids.has(r.cuentaDestinoId) ? r.cuentaDestinoId : null, categoriaId: tipo === 'transferencia' || !catIds.has(r.categoriaId) ? null : r.categoriaId, nota: String(r.nota || ''), frecuencia: r.frecuencia, inicio: r.inicio, fin: fISO(r.fin), hasta: fISO(r.hasta), modo: r.modo === 'confirmar' ? 'confirmar' : 'auto' };
     }).filter((r) => r.tipo !== 'transferencia' || r.cuentaDestinoId);
     out.config = { ingresoMensual: Math.max(0, num(s.config && s.config.ingresoMensual)), ahorroMensual: Math.max(0, num(s.config && s.config.ahorroMensual)), limitesAuto: !(s.config && s.config.limitesAuto === false), claveCopia: s.config && typeof s.config.claveCopia === 'string' ? s.config.claveCopia : '', recordatorioDias: [0, 1, 7, 14, 30].includes(s.config && s.config.recordatorioDias) ? s.config.recordatorioDias : 7 };
+    const pd = s.planDeudas && typeof s.planDeudas === 'object' ? s.planDeudas : {};
+    out.planDeudas = { extra: Math.max(0, num(pd.extra)), est: pd.est === 'nieve' ? 'nieve' : 'avalancha', sel: Object.fromEntries(Object.entries(pd.sel && typeof pd.sel === 'object' ? pd.sel : {}).filter(([k]) => /^[\w-]{1,80}$/.test(k)).map(([k, v]) => [k, !!v])) };
     return out;
   }
   // Almacenamiento principal: IndexedDB (sin el límite de ~5 MB de localStorage). Si no está disponible, localStorage.
@@ -3278,64 +3282,143 @@
   }
 
   // ================= Estrategia para pagar deudas =================
+  // Método: cada mes pagas la MISMA cantidad total (los mínimos de hoy + tu pago extra). Cada deuda recibe su mínimo
+  // y todo lo demás va a la deuda en turno (avalancha: la de interés más alto; bola de nieve: la más chica). Cuando
+  // una se liquida, lo que le pagabas pasa a la siguiente, así tu pago total no baja hasta que quedas libre.
+  const plan0 = () => S.planDeudas || (S.planDeudas = { extra: 0, est: 'avalancha', sel: {} });
+  // ¿La tarjeta se paga completa cada mes? Se ve en el último estado de cuenta que ya venció: si quedó pagado completo, no es deuda que arrastras.
+  function pagaCompleta(c) {
+    if (!c.diaCorte || !c.diaPago) return false;
+    const e = estadoTarjeta(c); if (!e || e.estado === 'vencida') return false;
+    const hoy = hoyISO(); let corte = diaEnOAntes(c.diaCorte, hoy), venc = diaDespues(c.diaPago, corte);
+    if (venc > hoy) { corte = diaEnOAntes(c.diaCorte, isoDe(new Date(parseISO(corte) - 864e5))); venc = diaDespues(c.diaPago, corte); }
+    if (corte < inicioCuenta(c)) return e.estado === 'pagada';
+    const total = deudaAlCorte(c, corte);
+    return total <= 0.5 || abonosEntre(c, corte, venc) >= total - 0.5;
+  }
   function deudas() {
-    const out = [];
-    S.cuentas.forEach((c) => { if (c.tipo === 'tarjeta') { const b = Math.max(0, -saldoAl(c, '9999-12-31')); if (b > 0.5) out.push({ clase: 'tarjeta', nombre: c.nombre, saldo: b, apr: Math.max(0, num(c.tasaTarjeta)), aprM: Math.max(0, num(c.tasaTarjeta)) / 100 / 12, min: c.pagoMinimo > 0 ? c.pagoMinimo : null }); } });
-    S.prestamos.forEach((p) => { if (p.enPatrimonio === false) return; const a = amortizar(p); if (a.saldoHoy > 0.5) out.push({ clase: 'prestamo', nombre: p.nombre, saldo: a.saldoHoy, apr: p.tasa, aprM: p.tasa / 100 / 12, min: a.cuota }); });
+    const out = [], sel = plan0().sel;
+    S.cuentas.forEach((c) => {
+      if (c.tipo !== 'tarjeta') return;
+      const b = red2(Math.max(0, -saldoAl(c, '9999-12-31'))); if (b <= 0.5) return;
+      const apr = Math.max(0, num(c.tasaTarjeta)), aprM = apr / 1200, fijo = c.pagoMinimo > 0;
+      const min = red2(Math.min(b, fijo ? c.pagoMinimo : Math.max(25, b * 0.01 + b * aprM))); // sin mínimo guardado: 1% del saldo + intereses (al menos $25)
+      const completa = pagaCompleta(c);
+      out.push({ id: c.id, clase: 'tarjeta', nombre: c.nombre, saldo: b, apr, aprM, min, minFijo: fijo, completa, incl: c.id in sel ? !!sel[c.id] : !completa });
+    });
+    S.prestamos.forEach((p) => {
+      if (p.enPatrimonio === false) return;
+      const a = amortizar(p); if (a.saldoHoy <= 0.5) return;
+      const r = tasaMensual(p);
+      out.push({ id: p.id, clase: 'prestamo', nombre: p.nombre, saldo: red2(a.saldoHoy), apr: p.tasa, aprM: r, min: red2(Math.min(a.cuota, a.saldoHoy * (1 + r))), minFijo: true, completa: false, incl: p.id in sel ? !!sel[p.id] : true });
+    });
     return out;
   }
   function hayDeuda() { return deudas().length > 0; }
-  function minDeuda(d, bal) { return d.min != null ? Math.min(d.min, bal * (1 + d.aprM) + 1) : Math.max(25, 0.02 * bal); }
-  function simularDeudas(ds, extra, estrategia) {
-    const bal = ds.map((d) => d.saldo); let meses = 0, totalInt = 0; const pagadoEn = {}; const MAXM = 1200;
-    while (bal.some((b) => b > 0.005) && meses < MAXM) {
-      meses++;
+  const ordenPlan = (ds, est) => ds.map((d, i) => i).sort((a, c) => (est === 'avalancha' ? (ds[c].aprM - ds[a].aprM) || (ds[a].saldo - ds[c].saldo) : (ds[a].saldo - ds[c].saldo) || (ds[c].aprM - ds[a].aprM)));
+  function simularPlan(ds, extra, est) {
+    const n = ds.length, bal = ds.map((d) => d.saldo), orden = ordenPlan(ds, est), B = red2(suma(ds.map((d) => d.min)) + extra);
+    const meses = [], pagadoEn = {}; let totalInt = 0, m = 0;
+    while (bal.some((x) => x > 0.005) && m < 1200) {
+      m++;
+      const pagos = new Array(n).fill(0), foco = orden.find((i) => bal[i] > 0.005);
       ds.forEach((d, i) => { if (bal[i] > 0.005) { const it = bal[i] * d.aprM; bal[i] += it; totalInt += it; } });
-      let pool = extra; ds.forEach((d, i) => { if (bal[i] > 0.005) pool += minDeuda(d, bal[i]); });
-      ds.forEach((d, i) => { if (bal[i] > 0.005) { const pay = Math.min(minDeuda(d, bal[i]), bal[i], pool); bal[i] -= pay; pool -= pay; } });
-      const activos = ds.map((d, i) => i).filter((i) => bal[i] > 0.005);
-      activos.sort((a, c) => estrategia === 'avalancha' ? (ds[c].aprM - ds[a].aprM) || (bal[a] - bal[c]) : (bal[a] - bal[c]) || (ds[c].aprM - ds[a].aprM));
-      for (const i of activos) { if (pool <= 0.005) break; const pay = Math.min(pool, bal[i]); bal[i] -= pay; pool -= pay; }
-      ds.forEach((d, i) => { if (bal[i] <= 0.005 && !(i in pagadoEn)) { pagadoEn[i] = meses; bal[i] = 0; } });
+      let pool = B;
+      ds.forEach((d, i) => { if (bal[i] > 0.005) { const q = Math.min(d.min, bal[i], pool); bal[i] -= q; pagos[i] += q; pool -= q; } });
+      for (const i of orden) { if (pool <= 0.005) break; if (bal[i] > 0.005) { const q = Math.min(pool, bal[i]); bal[i] -= q; pagos[i] += q; pool -= q; } }
+      const fin = [];
+      ds.forEach((d, i) => { if (bal[i] <= 0.005 && !(i in pagadoEn)) { pagadoEn[i] = m; bal[i] = 0; fin.push(i); } });
+      meses.push({ m, foco, pagos: pagos.map(red2), fin, resta: red2(suma(bal)) });
     }
-    return { meses, totalInt, pagadoEn, liquidado: !bal.some((b) => b > 0.005) };
+    return { B, meses, n: m, totalInt, pagadoEn, orden, liquidado: !bal.some((x) => x > 0.005) };
   }
-  let deudaExtra = 0, deudaEst = 'avalancha';
+  // Para comparar: cada deuda por su lado, pagando solo su mínimo (el de las tarjetas baja conforme baja el saldo)
+  function soloMinimos(ds) {
+    let totalInt = 0, meses = 0, nunca = false;
+    ds.forEach((d) => {
+      let b = d.saldo, m = 0;
+      while (b > 0.005 && m < 1200) { m++; const it = b * d.aprM; totalInt += it; const q = d.clase === 'tarjeta' && !d.minFijo ? Math.max(25, b * 0.01 + it) : d.min; b = b + it - Math.min(q, b + it); }
+      if (b > 0.005) nunca = true;
+      meses = Math.max(meses, m);
+    });
+    return { meses, totalInt, nunca };
+  }
+  const mesPlan = (m, largo) => cap(parseISO(addMes(ymHoy(), m) + '-01').toLocaleDateString('es-MX', { month: largo ? 'long' : 'short', year: 'numeric' }).replace('.', ''));
+  const rangoPlan = (a, z) => { if (a === z) return mesPlan(a); const A = mesPlan(a), Z = mesPlan(z); return A.slice(-4) === Z.slice(-4) ? `${A.slice(0, -5)} – ${Z}` : `${A} – ${Z}`; };
+  const listaNombres = (l) => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1]);
+  let guardarPlanT = 0, verMesPlan = false;
   function sheetDeudas() {
-    const b = abrirSheet(`${cabeza('Estrategia para pagar deudas', false)}<div style="display:grid; gap:14px">
-      <div class="group"><div class="frow"><label for="d-extra">Pago extra al mes</label><input id="d-extra" class="money" type="text" inputmode="numeric" placeholder="0.00" autocomplete="off" value="${deudaExtra > 0 ? fmtNum(deudaExtra) : ''}"></div></div>
-      <div class="seg" id="d-seg"><button type="button" class="${deudaEst === 'avalancha' ? 'on' : ''}" data-e="avalancha">Avalancha</button><button type="button" class="${deudaEst === 'nieve' ? 'on' : ''}" data-e="nieve">Bola de nieve</button></div>
-      <div id="d-res"></div>
-      <p class="note" style="margin:0">El «pago extra» es lo que puedes dar al mes además de los mínimos. La estimación supone que sigues pagando igual cada mes hasta liquidar.</p>
+    const pl = plan0();
+    const b = abrirSheet(`${cabeza('Plan para pagar deudas', false)}<div style="display:grid; gap:14px">
+      <div class="group"><div class="frow"><label for="d-extra">Extra al mes</label><input id="d-extra" class="money" type="text" inputmode="numeric" placeholder="0.00" autocomplete="off" value="${pl.extra > 0 ? fmtNum(pl.extra) : ''}"></div></div>
+      <p class="note" id="d-total" style="margin-top:-6px"></p>
+      <div class="seg" id="d-seg"><button type="button" class="${pl.est === 'avalancha' ? 'on' : ''}" data-e="avalancha">Avalancha</button><button type="button" class="${pl.est === 'nieve' ? 'on' : ''}" data-e="nieve">Bola de nieve</button></div>
+      <div id="d-res" style="display:grid; gap:14px"></div>
     </div>`);
-    function pintarDeudas() {
-      const ds = deudas();
-      if (!ds.length) { $('#d-res', b).innerHTML = '<div class="empty" style="background:var(--sheet-card)"><strong>No tienes deudas registradas</strong>Cuando tengas saldo en una tarjeta o un préstamo, aquí te digo el mejor orden para pagarlas.</div>'; return; }
-      const extra = deudaExtra;
-      const r = simularDeudas(ds, extra, deudaEst);
-      const otra = simularDeudas(ds, extra, deudaEst === 'avalancha' ? 'nieve' : 'avalancha');
-      const expl = deudaEst === 'avalancha' ? 'Primero la deuda con el <b>interés más alto</b>. Pagas menos intereses en total.' : 'Primero la deuda <b>más chica</b>. Motiva ver deudas liquidadas pronto.';
-      let h = `<p class="note" style="margin:0 0 12px">${expl}</p>`;
-      if (!r.liquidado) {
-        h += `<div class="empty" style="background:var(--sheet-card)"><strong>Sube el pago extra</strong>Con solo los mínimos, las tarjetas casi no bajan por los intereses. Agrega un pago extra al mes para ver en cuánto quedarías libre.</div>`;
-      } else {
-        const fecha = cap(parseISO(addMes(ymHoy(), r.meses) + '-01').toLocaleDateString('es-MX', { month: 'long', year: 'numeric' }));
-        h += `<div class="stats"><div class="stat"><p class="k">Libre de deudas en</p><p class="v">${tiempo(r.meses)}</p><p class="s">${esc(fecha)}</p></div><div class="stat"><p class="k">Intereses que pagarás</p><p class="v ${r.totalInt > 0.5 ? 'neg' : ''}">${money(r.totalInt)}</p></div></div>`;
-        if (ds.length > 1 && otra.liquidado) {
-          const dif = Math.round(otra.totalInt - r.totalInt);
-          if (deudaEst === 'avalancha' && dif > 1) h += `<p class="note" style="margin:10px 0 0; color:var(--pos)">Con avalancha ahorras ${money(otra.totalInt - r.totalInt)} en intereses frente a la bola de nieve.</p>`;
-          else if (deudaEst === 'nieve' && dif < -1) h += `<p class="note" style="margin:10px 0 0">La avalancha pagaría ${money(r.totalInt - otra.totalInt)} menos en intereses, pero la bola de nieve liquida tu primera deuda antes.</p>`;
+    const guardarPlan = () => { clearTimeout(guardarPlanT); guardarPlanT = setTimeout(() => guardar(), 500); };
+    function pintar() {
+      const todas = deudas(), ds = todas.filter((d) => d.incl), extra = pl.extra, est = pl.est;
+      const mins = red2(suma(ds.map((d) => d.min)));
+      $('#d-total', b).innerHTML = ds.length ? `Pagarás <b>${money(mins + extra)} al mes</b> a tus deudas: ${money(mins)} de mínimos${extra > 0 ? ` + ${money(extra)} extra` : ''}. Sigue pagando ese mismo total cada mes hasta quedar libre.` : '';
+      let h = '';
+      if (!todas.length) h = '<div class="empty" style="background:var(--sheet-card)"><strong>No tienes deudas registradas</strong>Cuando tengas saldo en una tarjeta o un préstamo, aquí te digo cuánto pagarle a cada una para terminar.</div>';
+      else if (!ds.length) h = '<div class="empty" style="background:var(--sheet-card)"><strong>No hay deudas en el plan</strong>Activa abajo las deudas que quieres liquidar.</div>';
+      else {
+        const r = simularPlan(ds, extra, est);
+        h += `<p class="note" style="margin:0">${est === 'avalancha' ? 'Todo el extra va primero a la deuda con el <b>interés más alto</b>. Es la forma de pagar menos intereses.' : 'Todo el extra va primero a la deuda <b>más chica</b>. Terminas una deuda pronto y eso motiva a seguir.'}</p>`;
+        if (!r.liquidado) {
+          h += '<div class="empty" style="background:var(--sheet-card)"><strong>Con ese pago no alcanzas a terminar</strong>Los intereses crecen más rápido de lo que pagas. Sube el pago extra o revisa el pago mínimo de tus tarjetas.</div>';
+        } else {
+          const base = soloMinimos(ds), otra = ds.length > 1 ? simularPlan(ds, extra, est === 'avalancha' ? 'nieve' : 'avalancha') : null;
+          h += `<div class="stats"><div class="stat"><p class="k">Libre de deudas en</p><p class="v">${tiempo(r.n)}</p><p class="s">${esc(mesPlan(r.n, true))}</p></div><div class="stat"><p class="k">Intereses que pagarás</p><p class="v ${r.totalInt > 0.5 ? 'neg' : ''}">${money(r.totalInt)}</p></div></div>`;
+          if (base.nunca) h += '<p class="note pos" style="margin:0">Pagando solo los mínimos no terminarías nunca: los intereses se comen el pago. Con este plan sí terminas.</p>';
+          else if (base.totalInt - r.totalInt > 1 || base.meses > r.n) h += `<p class="note" style="margin:0">Pagando solo los mínimos tardarías ${tiempo(base.meses)} y pagarías ${money(base.totalInt)} de intereses. <b style="color:var(--pos)">Con este plan te ahorras ${money(Math.max(0, base.totalInt - r.totalInt))}${base.meses > r.n ? ' y ' + tiempo(base.meses - r.n) : ''}.</b></p>`;
+          if (otra && otra.liquidado) {
+            const dif = otra.totalInt - r.totalInt, pri = (x) => Math.min(...Object.values(x.pagadoEn));
+            if (est === 'avalancha' && dif > 1) h += `<p class="note" style="margin:0">Frente a la bola de nieve, la avalancha te ahorra ${money(dif)} en intereses.</p>`;
+            else if (est === 'nieve' && dif < -1) h += `<p class="note" style="margin:0">La avalancha pagaría ${money(-dif)} menos en intereses${pri(r) < pri(otra) ? `, pero con la bola de nieve terminas tu primera deuda antes (${mesPlan(pri(r))})` : ''}.</p>`;
+            else if (Math.abs(dif) <= 1) h += '<p class="note" style="margin:0">Con tus deudas, la avalancha y la bola de nieve salen prácticamente igual.</p>';
+          }
+          // Paso a paso
+          const etapas = [];
+          r.meses.forEach((x, k) => {
+            const prev = k ? r.meses[k - 1] : null; let st = etapas[etapas.length - 1];
+            if (!st || x.foco !== st.foco || (prev && prev.fin.length)) { st = { desde: x.m, hasta: x.m, foco: x.foco, pago: x.pagos[x.foco], fin: [], antes: prev ? prev.fin.slice() : [] }; etapas.push(st); }
+            st.hasta = x.m; st.fin.push(...x.fin);
+          });
+          const nom = (l) => listaNombres(l.map((i) => ds[i].nombre));
+          h += `<div style="display:grid; gap:8px"><p class="eyebrow" style="padding:0 4px">Así las pagas, paso a paso</p><div class="group">${etapas.map((st, k) => {
+            const d = ds[st.foco], otras = ds.filter((x, i) => i !== st.foco && !(r.pagadoEn[i] < st.desde)).length, minF = Math.min(d.min, st.pago);
+            const detalle = st.pago > minF + 0.005 ? `${money(minF)} de mínimo + ${money(st.pago - minF)} extra` : 'su pago mínimo';
+            return `<div class="row plain" style="cursor:default; align-items:flex-start"><span class="ic sq" style="--c:var(--c-${d.clase === 'tarjeta' ? 'orange' : 'indigo'}); margin-top:2px">${k + 1}</span><span class="rt"><span class="t2" style="font-weight:600">${esc(rangoPlan(st.desde, st.hasta))}</span><span class="t1" style="white-space:normal">Paga ${money(st.pago)}${st.desde === st.hasta ? '' : ' al mes'} a ${esc(d.nombre)}</span><span class="t2" style="white-space:normal">${detalle}${otras ? ` · el mínimo en ${otras === 1 ? 'la otra' : 'las demás'}` : ''}</span>${k && st.antes.length ? `<span class="t2" style="white-space:normal">Súmale lo que le pagabas a ${esc(nom(st.antes))}.</span>` : ''}${st.fin.length ? `<span class="t2 pos" style="white-space:normal">✓ Terminas de pagar ${esc(nom(st.fin))} en ${esc(mesPlan(st.hasta))}</span>` : ''}</span></div>`;
+          }).join('')}</div></div>`;
+          // Pagos del primer mes
+          const p1 = r.meses[0];
+          h += `<div style="display:grid; gap:8px"><p class="eyebrow" style="padding:0 4px">Pagos de ${esc(mesPlan(1))}</p><div class="group">${r.orden.filter((i) => p1.pagos[i] > 0.005).map((i) => {
+            const d = ds[i], q = p1.pagos[i], mn = Math.min(d.min, q);
+            const t2 = q > mn + 0.005 ? `mínimo ${money(mn)} + extra ${money(q - mn)}` : p1.fin.includes(i) ? 'con esto la terminas' : 'pago mínimo' + (d.minFijo ? '' : ' (estimado)');
+            return `<div class="row plain" style="cursor:default"><span class="ic sq" style="--c:var(--c-${d.clase === 'tarjeta' ? 'orange' : 'indigo'})">${d.clase === 'tarjeta' ? IC.tarjeta : IC.banco}</span><span class="rt"><span class="t1">${esc(d.nombre)}</span><span class="t2" style="white-space:normal">${t2}</span></span><span class="amt">${money(q)}</span></div>`;
+          }).join('')}<div class="row plain" style="cursor:default"><span class="rt"><span class="t1" style="font-weight:600">Total</span></span><span class="amt" style="font-weight:600">${money(suma(p1.pagos))}</span></div></div></div>`;
+          // Mes por mes
+          h += `<details class="d-mes" id="d-mes" ${verMesPlan ? 'open' : ''}><summary class="btn block tinted">Ver el plan mes por mes</summary><div class="group" style="margin-top:8px">${r.meses.map((x) => `<div class="row plain" style="cursor:default"><span class="rt"><span class="t1">${esc(mesPlan(x.m))}</span><span class="t2" style="white-space:normal">${r.orden.filter((i) => x.pagos[i] > 0.005).map((i) => `${esc(ds[i].nombre)} ${money(x.pagos[i])}`).join(' · ')}</span></span><span class="amt">${money(suma(x.pagos))}<small>${x.resta > 0.005 ? 'debes ' + money(x.resta) : '¡libre!'}</small></span></div>`).join('')}</div></details>`;
         }
-        const orden = Object.entries(r.pagadoEn).sort((a, c) => a[1] - c[1]);
-        h += `<div style="display:grid; gap:8px; margin-top:14px"><p class="eyebrow" style="padding:0 4px">Orden de pago</p><div class="group">` + orden.map(([i, m], k) => { const d = ds[i]; const fm = cap(parseISO(addMes(ymHoy(), m) + '-01').toLocaleDateString('es-MX', { month: 'short', year: 'numeric' }).replace('.', '')); return `<div class="row plain" style="cursor:default"><span class="ic sq" style="--c:var(--c-${d.clase === 'tarjeta' ? 'orange' : 'indigo'})">${k + 1}</span><span class="rt"><span class="t1">${esc(d.nombre)}</span><span class="t2">${money(d.saldo)}${d.apr > 0 ? ' · ' + d.apr + '% anual' : ''}</span></span><span class="amt">${esc(fm)}<small>liquidada</small></span></div>`; }).join('') + `</div></div>`;
       }
-      const sinApr = ds.filter((d) => d.clase === 'tarjeta' && !(d.apr > 0)).map((d) => d.nombre);
-      if (sinApr.length) h += `<p class="note" style="margin:12px 0 0">Tomé ${sinApr.length === 1 ? 'esta tarjeta' : 'estas tarjetas'} con 0% de interés porque no tienen tasa: ${esc(sinApr.join(', '))}. Ponla en Cuentas › la tarjeta › «Tasa de interés» para una estimación exacta.</p>`;
+      // Deudas en el plan
+      if (todas.length) {
+        h += `<div style="display:grid; gap:8px"><p class="eyebrow" style="padding:0 4px">Deudas en el plan</p><div class="group">${todas.map((d, k) => `<label class="row plain" for="d-in-${k}"><span class="rt"><span class="t1">${esc(d.nombre)}</span><span class="t2" style="white-space:normal">Debes ${money(d.saldo)} · ${d.apr > 0 ? d.apr + '% anual' : 'sin tasa'} · mínimo ${money(d.min)}${d.minFijo ? '' : ' (estimado)'}${d.completa ? ' · la pagas completa cada mes' : ''}</span></span><input id="d-in-${k}" class="switch" type="checkbox" data-id="${esc(d.id)}" ${d.incl ? 'checked' : ''}></label>`).join('')}</div></div>`;
+        const fuera = todas.filter((d) => d.completa && !d.incl).map((d) => d.nombre);
+        if (fuera.length) h += `<p class="note" style="margin:-6px 0 0">${fuera.length === 1 ? 'No metí' : 'No metí estas tarjetas:'} ${esc(listaNombres(fuera))} porque ${fuera.length === 1 ? 'la pagas' : 'las pagas'} completa cada mes y así no te cobran intereses. Sigue pagándolas completas; si ya no puedes, actívalas aquí.</p>`;
+        const sinApr = ds.filter((d) => d.clase === 'tarjeta' && !(d.apr > 0)).map((d) => d.nombre);
+        if (sinApr.length) h += `<p class="note" style="margin:-6px 0 0">Tomé ${sinApr.length === 1 ? 'esta tarjeta' : 'estas tarjetas'} con 0% de interés porque no tienen tasa: ${esc(listaNombres(sinApr))}. Ponla en Cuentas › la tarjeta › Editar › «Tasa de interés» y su «Pago mínimo» para un plan exacto.</p>`;
+        h += '<p class="note" style="margin:0">El plan parte de tus saldos de hoy y supone que no haces compras nuevas con las tarjetas del plan. Los préstamos usan su pago mensual y su tasa. Si cambias algo, el plan se recalcula solo.</p>';
+      }
       $('#d-res', b).innerHTML = h;
     }
-    $('#d-extra', b).addEventListener('input', (e) => { deudaExtra = parseMonto(e.target.value); pintarDeudas(); });
-    $('#d-seg', b).addEventListener('click', (e) => { const t = e.target.closest('[data-e]'); if (!t) return; deudaEst = t.dataset.e; [...$('#d-seg', b).children].forEach((x) => x.classList.toggle('on', x.dataset.e === deudaEst)); pintarDeudas(); });
-    pintarDeudas();
+    $('#d-extra', b).addEventListener('input', () => setTimeout(() => { pl.extra = Math.max(0, red2(parseMonto($('#d-extra', b).value) || 0)); pintar(); guardarPlan(); }, 0));
+    $('#d-seg', b).addEventListener('click', (e) => { const t = e.target.closest('[data-e]'); if (!t) return; pl.est = t.dataset.e; [...$('#d-seg', b).children].forEach((x) => x.classList.toggle('on', x.dataset.e === pl.est)); pintar(); guardarPlan(); });
+    $('#d-res', b).addEventListener('change', (e) => { const t = e.target.closest('input[data-id]'); if (!t) return; pl.sel[t.dataset.id] = t.checked; pintar(); guardarPlan(); });
+    $('#d-res', b).addEventListener('toggle', (e) => { if (e.target.id === 'd-mes') verMesPlan = e.target.open; }, true);
+    pintar();
   }
   // ----- Recordatorios de pagos -----
   // Próximos pagos: tarjetas (día de pago) y gastos o transferencias programados
