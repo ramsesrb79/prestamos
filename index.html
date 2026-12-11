@@ -1086,7 +1086,9 @@
     return t;
   }
   function mesesHasta(iso) { const h = new Date(), d = parseISO(iso); return (d.getFullYear() - h.getFullYear()) * 12 + (d.getMonth() - h.getMonth()) + 1; }
-  function mensualMeta(mt) { const falta = Math.max(0, mt.objetivo - mt.ahorrado); if (!falta) return 0; if (!mt.fecha) return null; return falta / Math.max(1, mesesHasta(mt.fecha)); }
+  const metaVencida = (mt) => !!mt.fecha && mt.objetivo - mt.ahorrado > 0.005 && mesesHasta(mt.fecha) < 1;
+  // Lo que hay que ahorrar al mes: lo que falta entre los meses que quedan. Sin fecha, o si la fecha ya pasó, no entra al plan (null).
+  function mensualMeta(mt) { const falta = Math.max(0, mt.objetivo - mt.ahorrado); if (!falta) return 0; if (!mt.fecha || mesesHasta(mt.fecha) < 1) return null; return falta / mesesHasta(mt.fecha); }
   function planAhorro() { const metas = suma(S.metas.map((m) => mensualMeta(m) || 0)); const manual = S.config.ahorroMensual > 0; return { metas, plan: manual ? S.config.ahorroMensual : metas, manual }; }
   // Ingreso automático: promedio de lo que registraste en los últimos 3 meses con movimientos;
   // si todavía no hay historial, lo que llevas recibido este mes.
@@ -1124,9 +1126,12 @@
   function procesarRecurrentes() {
     if (!S || sesion.bloqueada) return 0;
     const hoy = hoyISO(); let n = 0;
-    S.recurrentes.forEach((r) => { if (r.modo !== 'auto') return; proximas(r, hoy, 400).forEach((f) => { S.movimientos.push(movDeRec(r, f)); r.hasta = f; n++; }); });
+    let fuera = 0;
+    S.recurrentes.forEach((r) => { if (r.modo !== 'auto') return; proximas(r, hoy, 400).forEach((f) => { if (cerradaEn(f, r.cuentaId, r.tipo === 'transferencia' ? r.cuentaDestinoId : null)) fuera++; else { S.movimientos.push(movDeRec(r, f)); n++; } r.hasta = f; }); });
     n += procesarAutopagos();
+    if (fuera) guardar();
     if (n) { guardar(); toast(n === 1 ? 'Se registró 1 movimiento programado' : `Se registraron ${n} movimientos programados`); }
+    if (fuera) setTimeout(() => toast(`${fuera === 1 ? 'Un movimiento programado caía' : fuera + ' movimientos programados caían'} en un mes ya conciliado y no se registró. Si sí pasó, regístralo con una fecha posterior.`), n ? 3200 : 0);
     return n;
   }
   // Pago automático de tarjetas: en cada vencimiento, transfiere el saldo de ese corte desde la cuenta elegida
@@ -1150,7 +1155,7 @@
         const conocido = (c.saldoCorte && c.saldoCorte.f === corteDate) || corteDate >= inicioCuenta(c);
         if (!conocido) { if (!ap.pendiente || ap.pendiente.venc !== vencDate) { ap.pendiente = { corte: corteDate, venc: vencDate }; cambio = true; } break; }
         const monto = Math.round(Math.max(0, deudaAlCorte(c, corteDate) - abonosEntre(c, corteDate, vencDate)) * 100) / 100;
-        if (monto > 0.005) { S.movimientos.push({ id: nuevoId('m'), tipo: 'transferencia', monto, cuentaId: fuente.id, cuentaDestinoId: c.id, categoriaId: null, fecha: vencDate, nota: 'Pago automático', posteado: false, recurrenteId: null, autopagoDe: c.id, creado: new Date().toISOString() }); n++; }
+        if (monto > 0.005 && !cerradaEn(vencDate, fuente.id, c.id)) { S.movimientos.push({ id: nuevoId('m'), tipo: 'transferencia', monto, cuentaId: fuente.id, cuentaDestinoId: c.id, categoriaId: null, fecha: vencDate, nota: 'Pago automático', posteado: false, recurrenteId: null, autopagoDe: c.id, creado: new Date().toISOString() }); n++; }
         ap.hasta = vencDate; ap.pendiente = null; cambio = true;
       }
     });
@@ -1158,14 +1163,15 @@
     return n;
   }
   function porConfirmar() { const hoy = hoyISO(), out = []; S.recurrentes.forEach((r) => { if (r.modo === 'auto') return; const f = proximas(r, hoy, 1)[0]; if (f) out.push({ r, f }); }); return out.sort((a, b) => a.f.localeCompare(b.f)); }
-  function agenda(dias) { const hoy = hoyISO(), lim = isoDe(new Date(Date.now() + dias * 864e5)), out = []; S.recurrentes.forEach((r) => { const f = proximas(r, lim, 3).find((x) => x > hoy); if (f) out.push({ r, f }); }); return out.sort((a, b) => a.f.localeCompare(b.f)); }
+  function agenda(dias) { const hoy = hoyISO(), lim = isoDe(new Date(Date.now() + dias * 864e5)), out = []; S.recurrentes.forEach((r) => { const f = proximas(r, lim, 400).find((x) => x > hoy); if (f) out.push({ r, f }); }); return out.sort((a, b) => a.f.localeCompare(b.f)); }
   function pendientesMes(ym) {
     if (ym !== ymHoy()) return 0;
     const fin = ym + '-' + pad(diasDelMes(ym)); let t = 0;
-    S.recurrentes.forEach((r) => { if (r.tipo === 'gasto' && r.categoriaId !== CAT_PREST) t += r.monto * proximas(r, fin, 40).length; });
+    S.recurrentes.forEach((r) => { if (r.tipo === 'gasto' && r.categoriaId !== CAT_PREST) t += r.monto * proximas(r, fin, 400).filter((f) => f.slice(0, 7) === ym).length; });
     return t;
   }
   const fCorta = (f) => fechaTxt(parseISO(f), { day: 'numeric', month: 'short' }).replace('.', '');
+  const cerradaEn = (fecha, ...ids) => ids.map((id) => (id ? cuenta(id) : null)).find((k) => k && k.conciliacion && fecha <= k.conciliacion.f) || null;
   function cuandoTxt(f) { const d = Math.round((parseISO(f) - parseISO(hoyISO())) / 864e5); return d === 0 ? 'Hoy' : d === 1 ? 'Mañana' : d < 0 ? `Tocaba el ${fCorta(f)}` : `${fCorta(f)} · en ${d} días`; }
   function partesRec(r) {
     const c = cat(r.categoriaId), cu = cuenta(r.cuentaId), de = cuenta(r.cuentaDestinoId);
@@ -1254,7 +1260,7 @@
     let earliest = hoyISO();
     const low = (d) => { if (d && d < earliest) earliest = d; };
     S.movimientos.forEach((m) => low(m.fecha));
-    S.cuentas.forEach((c) => { if (c.creado) low(/^\d{4}-\d{2}-\d{2}/.test(c.creado) ? c.creado.slice(0, 10) : isoDe(new Date(c.creado))); (c.historial || []).forEach((h) => low(h.f)); });
+    S.cuentas.forEach((c) => { if (c.creado) low(diaCreado(c)); (c.historial || []).forEach((h) => low(h.f)); });
     S.prestamos.forEach((p) => { if (p.enPatrimonio !== false) low(p.fecha); });
     const cur = ymHoy(), hoy = hoyISO(); let ym = earliest.slice(0, 7); const meses = [];
     while (ym <= cur && meses.length < 60) { meses.push(ym); ym = addMes(ym, 1); }
@@ -1303,7 +1309,7 @@
     let f = hoyISO();
     const low = (d) => { if (d && d < f) f = d; };
     S.movimientos.forEach((m) => low(m.fecha));
-    S.cuentas.forEach((c) => { if (c.creado) low(/^\d{4}-\d{2}-\d{2}/.test(c.creado) ? c.creado.slice(0, 10) : isoDe(new Date(c.creado))); (c.historial || []).forEach((h) => low(h.f)); });
+    S.cuentas.forEach((c) => { if (c.creado) low(diaCreado(c)); (c.historial || []).forEach((h) => low(h.f)); });
     S.prestamos.forEach((p) => { if (p.enPatrimonio !== false) low(p.fecha); });
     return f;
   }
@@ -1383,10 +1389,10 @@
 
   // ================= Gráficas =================
   function donut(items, total) {
-    const R = 44, C = 2 * Math.PI * R, gap = items.length > 1 ? 1.4 : 0;
+    const R = 44, C = 2 * Math.PI * R, gap = items.length > 1 ? 1.4 : 0, base = Math.max(total, suma(items.map((i) => i.v))) || 1;
     let off = 0;
     const segs = items.map((i) => {
-      const full = i.v / total * C, len = Math.max(0.01, full - gap);
+      const full = i.v / base * C, len = Math.max(0.01, full - gap);
       const s = `<circle cx="60" cy="60" r="${R}" fill="none" style="stroke:var(--c-${i.color})" stroke-width="14" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 60 60)"/>`;
       off += full; return s;
     }).join('');
@@ -1436,8 +1442,10 @@
   function abonosEntre(c, desde, hasta) { let t = 0; S.movimientos.forEach((x) => { if (x.fecha > desde && x.fecha <= hasta) { const e = efecto(x, c.id); if (e > 0) t += e; } }); return t; }
   const diasHasta = (iso) => Math.round((parseISO(iso) - parseISO(hoyISO())) / 864e5);
   // Día desde el que cuenta la deuda inicial: cuando creaste la tarjeta o su primer movimiento, lo que sea antes
+  // Día (local) en que se dio de alta: «2026-09-01» tal cual; una marca de tiempo completa, en la hora de aquí
+  const diaCreado = (c) => (/^\d{4}-\d{2}-\d{2}$/.test(c.creado || '') ? c.creado : c.creado && !isNaN(new Date(c.creado)) ? isoDe(new Date(c.creado)) : hoyISO());
   function inicioCuenta(c) {
-    let f = c.creado ? isoDe(new Date(c.creado)) : hoyISO();
+    let f = diaCreado(c);
     S.movimientos.forEach((x) => { if ((x.cuentaId === c.id || x.cuentaDestinoId === c.id) && x.fecha < f) f = x.fecha; });
     return f;
   }
@@ -1627,7 +1635,7 @@
     } else if (k === 'ingreso' || k === 'recibidos') {
       const st = statsMes(ymHoy()), ip = ingresoPlan(ymHoy());
       titulo = k === 'ingreso' ? 'Ingreso del mes' : 'Ingresos de este mes'; total = money(k === 'ingreso' ? d.ingresoBase : st.ing);
-      const ings = movsMes(ymHoy(), (x) => x.tipo === 'ingreso');
+      const ings = movsMes(ymHoy(), (x) => x.tipo === 'ingreso' && !x.ajuste);
       if (k === 'ingreso') {
         if (ip.fuente === 'manual') nota = 'Lo escribiste tú en Presupuesto › Ingreso y ahorro. Si este mes recibes más, la app usa lo que de verdad entró.';
         else if (ip.fuente === 'promedio') {
@@ -1651,12 +1659,12 @@
     } else if (k === 'metas') {
       titulo = 'Plan según tus metas'; total = money(planAhorro().metas);
       nota = 'Para cada meta con fecha, la app divide lo que te falta entre los meses que quedan.';
-      cuerpo = grupoD('Tus metas', S.metas.map((m) => { const mm = mensualMeta(m); return `<button class="row" type="button" data-act="editar-meta" data-id="${m.id}"><span class="rt"><span class="t1">${esc(m.nombre)}</span><span class="t2">${money(m.ahorrado)} de ${money(m.objetivo)}${m.fecha ? ' · para ' + fCorta(m.fecha) : ' · sin fecha'}</span></span><span class="amt">${mm ? money(mm) + '<small>al mes</small>' : '—'}</span></button>`; }), 'No tienes metas de ahorro.');
+      cuerpo = grupoD('Tus metas', S.metas.map((m) => { const mm = mensualMeta(m); return `<button class="row" type="button" data-act="editar-meta" data-id="${m.id}"><span class="rt"><span class="t1">${esc(m.nombre)}</span><span class="t2">${money(m.ahorrado)} de ${money(m.objetivo)}${metaVencida(m) ? ' · la fecha ya pasó' : m.fecha ? ' · para ' + fCorta(m.fecha) : ' · sin fecha'}</span></span><span class="amt">${mm ? money(mm) + '<small>al mes</small>' : '—'}</span></button>`; }), 'No tienes metas de ahorro.');
     } else if (k === 'gastos') {
       const st = statsMes(ymHoy());
       titulo = 'Gastos de este mes'; total = money(st.gas);
       nota = 'Todos tus gastos del mes. Las devoluciones se restan. Los pagos a tarjetas no cuentan otra vez, porque ya contaste la compra.';
-      cuerpo = grupoD(`${nombreMes(ymHoy())}`, movsMes(ymHoy(), (x) => x.tipo === 'gasto' || x.tipo === 'devolucion').map((x) => filaMov(x)), 'Todavía no registras gastos este mes.');
+      cuerpo = grupoD(`${nombreMes(ymHoy())}`, movsMes(ymHoy(), (x) => (x.tipo === 'gasto' || x.tipo === 'devolucion') && !x.ajuste).map((x) => filaMov(x)), 'Todavía no registras gastos este mes.');
     } else if (k === 'prestamos') {
       const cuotas = [], pag = movsMes(ymHoy(), (x) => x.tipo !== 'transferencia' && x.categoriaId === CAT_PREST);
       S.prestamos.forEach((p) => { if (p.enPatrimonio === false) return; const r = amortizar(p).rows.find((r) => !r.fin && isoDe(r.fecha).slice(0, 7) === ymHoy()); if (r) cuotas.push(`<button class="row" type="button" data-act="ir-prest" data-id="${p.id}">${icCat(cat(CAT_PREST))}<span class="rt"><span class="t1">${esc(p.nombre)}</span><span class="t2">Cuota del ${fCorta(isoDe(r.fecha))}</span></span><span class="amt">${money(r.pago)}</span></button>`); });
@@ -1665,7 +1673,7 @@
       cuerpo = grupoD(`Cuotas del mes · ${money(d.cuotas)}`, cuotas, 'No hay cuotas este mes.') + grupoD(`Pagos registrados · ${money(suma(pag.map((x) => x.monto)))}`, pag.map((x) => filaMov(x)), 'Todavía no registras pagos de préstamos este mes.');
     } else if (k === 'programados') {
       const fin = ymHoy() + '-' + pad(diasDelMes(ymHoy())), filas = [];
-      S.recurrentes.forEach((r) => { if (r.tipo === 'gasto' && r.categoriaId !== CAT_PREST) proximas(r, fin, 40).forEach((f) => filas.push({ f, h: filaRec(r, f, false) })); });
+      S.recurrentes.forEach((r) => { if (r.tipo === 'gasto' && r.categoriaId !== CAT_PREST) proximas(r, fin, 400).filter((f) => f.slice(0, 7) === ymHoy()).forEach((f) => filas.push({ f, h: filaRec(r, f, false) })); });
       titulo = 'Programados por venir'; total = money(d.prog);
       nota = 'Gastos programados que todavía faltan este mes. Se apartan para que no cuentes ese dinero como libre.';
       cuerpo = grupoD('Este mes', filas.sort((a, b) => a.f.localeCompare(b.f)).map((x) => x.h), 'No tienes gastos programados pendientes este mes.');
@@ -1719,8 +1727,8 @@
       titulo = nombreMes(ym); total = money(st.ing - st.gas);
       nota = 'Lo que te quedó ese mes: ingresos menos gastos.';
       cuerpo = grupoD('Resumen', [lineaD('Ingresos', money(st.ing), { cls: 'pos' }), lineaD('Gastos', neg(st.gas)), lineaD('Te quedó', money(st.ing - st.gas), { bold: true, cls: st.ing - st.gas < -0.005 ? 'neg' : 'pos' })])
-        + grupoD('Ingresos', movsMes(ym, (x) => x.tipo === 'ingreso').map((x) => filaMov(x)), 'Sin ingresos ese mes.')
-        + grupoD('Gastos', movsMes(ym, (x) => x.tipo === 'gasto' || x.tipo === 'devolucion').map((x) => filaMov(x)), 'Sin gastos ese mes.');
+        + grupoD('Ingresos', movsMes(ym, (x) => x.tipo === 'ingreso' && !x.ajuste).map((x) => filaMov(x)), 'Sin ingresos ese mes.')
+        + grupoD('Gastos', movsMes(ym, (x) => (x.tipo === 'gasto' || x.tipo === 'devolucion') && !x.ajuste).map((x) => filaMov(x)), 'Sin gastos ese mes.');
     } else if (k === 'proy') {
       const pr = proyeccion(6); if (!pr) return;
       const liq = S.cuentas.filter((c) => c.tipo === 'cheques' || c.tipo === 'ahorro' || c.tipo === 'efectivo'), ids = new Set(liq.map((c) => c.id)), hoy = hoyISO();
@@ -1730,7 +1738,7 @@
       pr.pts.forEach((p) => {
         const fin = p.ym + '-' + pad(diasDelMes(p.ym)), items = [];
         S.movimientos.forEach((x) => { if (x.fecha > hoy && x.fecha.slice(0, 7) === p.ym && efectoLiq(x, ids)) items.push({ f: x.fecha, h: filaMov(x) }); });
-        S.recurrentes.forEach((r) => { if (!efectoLiq(r, ids)) return; proximas(r, fin, 60).forEach((f) => { if (f > hoy && f.slice(0, 7) === p.ym) items.push({ f, h: filaRec(r, f, false) }); }); });
+        S.recurrentes.forEach((r) => { if (!efectoLiq(r, ids)) return; proximas(r, fin, 400).forEach((f) => { if (f > hoy && f.slice(0, 7) === p.ym) items.push({ f, h: filaRec(r, f, false) }); }); });
         cuerpo += grupoD(`${nombreMes(p.ym)} · ${p.flujo >= 0 ? '+' : '−'}${moneyAbs(p.flujo)} → ${money(p.v)}`, items.sort((a, b) => a.f.localeCompare(b.f)).map((x) => x.h), 'Sin movimientos programados.');
       });
     } else return;
@@ -1824,8 +1832,10 @@
       el.innerHTML = `<div class="empty"><strong>${hay ? 'Nada con estos filtros' : 'Sin movimientos en ' + esc(nombreMes(mesMov).toLowerCase())}</strong>${hay ? '<button class="btn small tinted" type="button" data-act="limpiar-filtros">Quitar filtros</button>' : 'Registra gastos, ingresos y pagos de tarjeta con el botón +.'}</div>`;
       return;
     }
-    const ing = suma(lista.filter((x) => x.tipo === 'ingreso').map((x) => x.monto));
-    const gas = suma(lista.filter((x) => x.tipo === 'gasto').map((x) => x.monto)) - suma(lista.filter((x) => x.tipo === 'devolucion').map((x) => x.monto));
+    const catF = filtro.cat === '_sin' ? '_g' : filtro.cat;
+    const parte = (x) => (catF ? suma(partesDe(x).filter((p) => (catF === '_g' ? !p.categoriaId : p.categoriaId === catF)).map((p) => p.monto)) : x.monto);
+    const ing = suma(lista.filter((x) => x.tipo === 'ingreso' && !x.ajuste).map(parte));
+    const gas = suma(lista.filter((x) => x.tipo === 'gasto' && !x.ajuste).map(parte)) - suma(lista.filter((x) => x.tipo === 'devolucion' && !x.ajuste).map(parte));
     let run = null, extra = '';
     if (filtro.cuenta && cuenta(filtro.cuenta)) {
       const c = cuenta(filtro.cuenta), id = c.id, esT = c.tipo === 'tarjeta';
@@ -1839,7 +1849,7 @@
     let html = extra + `<div class="totline"><span>Ingresos <b class="pos">${money(ing)}</b></span><span>Gastos <b>${money(gas)}</b></span><span>${lista.length} ${lista.length === 1 ? 'movimiento' : 'movimientos'}</span></div><div>`;
     let dia = null, buf = [];
     const cerrar = () => { if (dia) html += `<p class="day-h"><span>${esc(fDia(dia))}</span></p><div class="group">${buf.join('')}</div>`; };
-    lista.forEach((x) => { if (x.fecha !== dia) { cerrar(); dia = x.fecha; buf = []; } buf.push(filaMov(x, { cuenta: filtro.cuenta || null, run: run ? run[x.id] : null })); });
+    lista.forEach((x) => { if (x.fecha !== dia) { cerrar(); dia = x.fecha; buf = []; } buf.push(filaMov(x, { cuenta: filtro.cuenta || null, run: run ? run[x.id] : null, parteDe: catF || null })); });
     cerrar();
     el.innerHTML = html + '</div>';
   }
@@ -1920,8 +1930,8 @@
   }
   function tarjetaMeta(m) {
     const p = m.objetivo > 0 ? m.ahorrado / m.objetivo : 0, mens = mensualMeta(m);
-    const txt = mens === 0 ? '¡Meta cumplida!' : mens === null ? 'Sin fecha límite' : `Ahorra ${money(mens)} al mes hasta ${fMes(parseISO(m.fecha))}`;
-    return `<button class="meta" type="button" data-act="editar-meta" data-id="${m.id}">${anillo(p, m.color)}<span class="rt"><span class="t1">${esc(m.nombre)}</span><span class="t2">${money(m.ahorrado)} de ${money(m.objetivo)}</span><span class="t2" style="color:var(--c-${mens === 0 ? 'green' : m.color})">${txt}</span></span></button>`;
+    const venc = metaVencida(m), txt = mens === 0 ? '¡Meta cumplida!' : venc ? `La fecha ya pasó · te faltan ${money(m.objetivo - m.ahorrado)}` : mens === null ? 'Sin fecha límite' : `Ahorra ${money(mens)} al mes hasta ${fMes(parseISO(m.fecha))}`;
+    return `<button class="meta" type="button" data-act="editar-meta" data-id="${m.id}">${anillo(p, m.color)}<span class="rt"><span class="t1">${esc(m.nombre)}</span><span class="t2">${money(m.ahorrado)} de ${money(m.objetivo)}</span><span class="t2" style="color:var(--${venc ? 'neg' : 'c-' + (mens === 0 ? 'green' : m.color)})">${txt}</span></span></button>`;
   }
 
   // ================= Vista: Cuentas =================
@@ -2879,7 +2889,14 @@
         guardar(); cerrarSheet(); toast('Cuenta marcada como inactiva'); render();
       });
       $('#a-borrar', b).addEventListener('click', async () => {
-        const n = S.movimientos.filter((m) => m.cuentaId === c.id || m.cuentaDestinoId === c.id).length;
+        const suyos = S.movimientos.filter((m) => m.cuentaId === c.id || m.cuentaDestinoId === c.id), n = suyos.length;
+        const otraConc = suyos.find((m) => (m.cuentaId === c.id && m.conciliadoDest) || (m.cuentaDestinoId === c.id && m.conciliado));
+        const deMeDeben = suyos.find((m) => [m.cuentaId, m.cuentaDestinoId].some((id) => id !== c.id && cuenta(id) && cuenta(id).tipo === 'prestado'));
+        if (otraConc || deMeDeben) {
+          const otra = cuenta(otraConc ? (otraConc.cuentaId === c.id ? otraConc.cuentaDestinoId : otraConc.cuentaId) : '');
+          $('#a-error', b).textContent = otraConc ? `No se puede eliminar: tiene transferencias que ya están conciliadas en ${otra ? otra.nombre : 'otra cuenta'} y borrarlas descuadraría ese mes. Si ya no la usas, márcala como inactiva.` : 'No se puede eliminar: tiene dinero que prestaste o que te pagaron (Préstamos › Lo que me deben). Si ya no la usas, márcala como inactiva.';
+          return;
+        }
         if (!(await confirmar('¿Eliminar cuenta?', (n ? `También se borrarán sus ${n} movimientos y cambiarán tus saldos y reportes anteriores.` : 'La cuenta no tiene movimientos.') + (n && !c.inactiva ? ' Si solo ya no la usas, mejor márcala como inactiva.' : '')))) return;
         S.cuentas = S.cuentas.filter((x) => x.id !== c.id);
         S.movimientos = S.movimientos.filter((m) => m.cuentaId !== c.id && m.cuentaDestinoId !== c.id);
@@ -2962,7 +2979,7 @@
     const calc = () => {
       const o = parseMonto($('#g-obj', b).value) || 0, a = parseMonto($('#g-aho', b).value) || 0, f = $('#g-fecha', b).value;
       const v = mensualMeta({ objetivo: o, ahorrado: a, fecha: f });
-      $('#g-calc', b).textContent = !o ? 'Escribe cuánto quieres juntar.' : v === 0 ? 'Ya tienes lo que necesitas para esta meta.' : v === null ? 'Ponle una fecha y te digo cuánto ahorrar cada mes.' : `Necesitas ahorrar ${money(v)} al mes durante ${tiempo(Math.max(1, mesesHasta(f)))}.`;
+      $('#g-calc', b).textContent = !o ? 'Escribe cuánto quieres juntar.' : v === 0 ? 'Ya tienes lo que necesitas para esta meta.' : v === null ? (f && mesesHasta(f) < 1 ? 'Esa fecha ya pasó. Elige una fecha futura y te digo cuánto ahorrar cada mes.' : 'Ponle una fecha y te digo cuánto ahorrar cada mes.') : `Necesitas ahorrar ${money(v)} al mes durante ${tiempo(Math.max(1, mesesHasta(f)))}.`;
     };
     calc();
     ['#g-obj', '#g-aho', '#g-fecha'].forEach((s) => { $(s, b).addEventListener('input', calc); $(s, b).addEventListener('change', calc); });
@@ -3093,7 +3110,7 @@
     return `<div class="rep">${h}</div>`;
   }
   function reporteCSV(d) {
-    const q = (v) => '"' + String(v).replace(/"/g, '""') + '"';
+    const q = (v) => { let t = String(v); if (/^[=+\-@]/.test(t) && isNaN(+t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
     const filas = [['Fecha', 'Cuenta', 'Descripción', 'Categoría', 'Monto', 'Saldo', 'Conciliado']];
     d.cuentas.forEach((a) => { a.movs.forEach((m) => filas.push([fRep(m.fecha), a.c.nombre, m.desc, m.cat || '', m.monto === null ? '' : m.monto.toFixed(2), m.saldo.toFixed(2), m.conc ? 'Sí' : ''])); });
     const cc = d.cuentas.filter((a) => a.conc);
@@ -3438,7 +3455,7 @@
       if (r.tipo === 'ingreso') return;
       const c = cat(r.categoriaId), de = cuenta(r.cuentaDestinoId);
       const titulo = r.nota || (r.tipo === 'transferencia' && de ? 'Pago a ' + de.nombre : c ? c.nombre : 'Pago programado');
-      proximas(r, lim, 30).forEach((f) => { if (f >= hoy) ev.push({ id: 'mf-r-' + r.id + '-' + f, fecha: f, titulo, cuerpo: money(r.monto) + ' · ' + fCorta(f), rec: r }); });
+      proximas(r, lim, 400).filter((f) => f >= hoy).slice(0, 30).forEach((f) => { if (f >= hoy) ev.push({ id: 'mf-r-' + r.id + '-' + f, fecha: f, titulo, cuerpo: money(r.monto) + ' · ' + fCorta(f), rec: r }); });
     });
     S.cuentas.forEach((c) => {
       if (c.tipo !== 'prestado') return;
@@ -3478,8 +3495,13 @@
       const clave = e.tarjeta ? 't' + e.tarjeta.id : 'r' + e.rec.id;
       if (vistos.has(clave)) return; vistos.add(clave);
       let rrule;
-      if (e.tarjeta) rrule = 'FREQ=MONTHLY;BYMONTHDAY=' + Math.min(e.tarjeta.diaPago, 31);
-      else { const m = { semanal: 'FREQ=WEEKLY', quincenal: 'FREQ=WEEKLY;INTERVAL=2', mensual: 'FREQ=MONTHLY', bimestral: 'FREQ=MONTHLY;INTERVAL=2', trimestral: 'FREQ=MONTHLY;INTERVAL=3', semestral: 'FREQ=MONTHLY;INTERVAL=6', anual: 'FREQ=YEARLY' }[e.rec.frecuencia]; if (!m) return; rrule = m + (e.rec.fin ? ';UNTIL=' + d8(e.rec.fin) : ''); }
+      const diaFin = (d) => (d > 28 ? ';BYMONTHDAY=' + Array.from({ length: d - 27 }, (_, i) => 28 + i).join(',') + ';BYSETPOS=-1' : ';BYMONTHDAY=' + d); // «el día d o el último del mes»
+      if (e.tarjeta) rrule = 'FREQ=MONTHLY' + diaFin(Math.min(e.tarjeta.diaPago, 31));
+      else {
+        const m = { semanal: 'FREQ=WEEKLY', quincenal: 'FREQ=WEEKLY;INTERVAL=2', mensual: 'FREQ=MONTHLY', bimestral: 'FREQ=MONTHLY;INTERVAL=2', trimestral: 'FREQ=MONTHLY;INTERVAL=3', semestral: 'FREQ=MONTHLY;INTERVAL=6', anual: 'FREQ=YEARLY' }[e.rec.frecuencia]; if (!m) return;
+        const [, mi, di] = e.rec.inicio.split('-').map(Number), porMes = FRECS[e.rec.frecuencia][1] === 'm';
+        rrule = m + (porMes && di > 28 ? (e.rec.frecuencia === 'anual' ? ';BYMONTH=' + mi : '') + diaFin(di) : '') + (e.rec.fin ? ';UNTIL=' + d8(e.rec.fin) : '');
+      }
       const titulo = e.tarjeta ? e.titulo : e.titulo + ' · ' + money(e.rec.monto);
       const sig = isoDe(new Date(parseISO(e.fecha).getTime() + 864e5));
       ev.push('BEGIN:VEVENT', 'UID:' + clave + '@mis-finanzas', 'DTSTAMP:' + sello, 'DTSTART;VALUE=DATE:' + d8(e.fecha), 'DTEND;VALUE=DATE:' + d8(sig), 'RRULE:' + rrule, 'SUMMARY:' + escI(titulo), 'DESCRIPTION:' + escI('Recordatorio de Mis Finanzas'), 'TRANSP:TRANSPARENT', ...alarma(titulo), 'END:VEVENT');
@@ -4007,7 +4029,17 @@
     'cuenta-volver': () => { cuentaAbierta = null; filtro.cuenta = ''; filtro.q = ''; filtro.estado = ''; render(); window.scrollTo(0, 0); },
     'todos-mov': (t) => { cerrarSheet(); cuentaAbierta = null; filtro.cuenta = ''; filtro.cat = ''; filtro.q = ''; filtro.estado = ''; mesMov = ymHoy(); ir('movimientos'); if (t.dataset.foco) setTimeout(() => { const q = $("#f-q"); if (q && vista === "movimientos") q.focus(); }, 60); },
     'programados': () => sheetProgramados(), 'nuevo-rec': () => sheetRec(null), 'editar-rec': (t) => sheetRec(t.dataset.id),
-    'rec-confirmar': (t) => { const r = S.recurrentes.find((x) => x.id === t.dataset.id); if (!r) return; S.movimientos.push(movDeRec(r, t.dataset.f)); r.hasta = t.dataset.f; guardar(); render(); toast('Movimiento registrado'); },
+    'rec-confirmar': async (t) => {
+      const r = S.recurrentes.find((x) => x.id === t.dataset.id); if (!r) return;
+      let f = t.dataset.f; const k = cerradaEn(f, r.cuentaId, r.tipo === 'transferencia' ? r.cuentaDestinoId : null);
+      if (k) {
+        const hoy = hoyISO();
+        if (cerradaEn(hoy, r.cuentaId, r.tipo === 'transferencia' ? r.cuentaDestinoId : null)) { toast(`${k.nombre} está conciliada hasta el ${fechaTxt(parseISO(k.conciliacion.f))}. Regístralo con «+» en una fecha posterior.`); return; }
+        if (!(await confirmar('Ese mes ya está conciliado', `${k.nombre} está conciliada hasta el ${fechaTxt(parseISO(k.conciliacion.f))}, así que no se puede registrar con fecha del ${fechaTxt(parseISO(f))}. ¿Lo registro con fecha de hoy?`, 'Registrar hoy', false))) return;
+        f = hoy;
+      }
+      S.movimientos.push(movDeRec(r, f)); r.hasta = t.dataset.f; guardar(); render(); toast('Movimiento registrado');
+    },
     'rec-saltar': (t) => { const r = S.recurrentes.find((x) => x.id === t.dataset.id); if (!r) return; r.hasta = t.dataset.f; guardar(); render(); toast('Se saltó esta vez'); },
     'postear': async (t) => {
       const x = S.movimientos.find((m) => m.id === t.dataset.id); if (!x) return; if (bloqueado(x)) { toast('Conciliado: ya no se puede cambiar'); return; }
