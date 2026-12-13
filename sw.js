@@ -1,5 +1,5 @@
 // Guarda la app en el dispositivo para que funcione sin internet.
-const VERSION = 'finanzas-v18';
+const VERSION = 'finanzas-v19';
 const ARCHIVOS = ['./', './index.html', './index.en.html', './icono-app.png', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.png'];
 
 self.addEventListener('install', (e) => {
