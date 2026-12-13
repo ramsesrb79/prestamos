@@ -1,6 +1,6 @@
 // Guarda la app en el dispositivo para que funcione sin internet.
-const VERSION = 'finanzas-v17';
-const ARCHIVOS = ['./', './index.html', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.png'];
+const VERSION = 'finanzas-v18';
+const ARCHIVOS = ['./', './index.html', './index.en.html', './icono-app.png', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
@@ -15,11 +15,13 @@ self.addEventListener('fetch', (e) => {
   // La página: siempre la versión más nueva de internet (sin usar la memoria del navegador); si no hay internet, la copia guardada
   if (req.mode === 'navigate') {
     // Solo la app se guarda como copia (no la página de privacidad ni páginas de error del servidor)
-    const esApp = url.origin === location.origin && /\/(index\.html)?$/.test(url.pathname);
-    const guardada = () => (esApp ? caches.match('./index.html') : caches.match(req)).then((hit) => hit || Response.error());
+    // index.html es la app en español e index.en.html en inglés
+    const esApp = url.origin === location.origin && /\/(index(\.en)?\.html)?$/.test(url.pathname);
+    const pagina = /index\.en\.html$/.test(url.pathname) ? './index.en.html' : './index.html';
+    const guardada = () => (esApp ? caches.match(pagina) : caches.match(req)).then((hit) => hit || Response.error());
     e.respondWith(fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then((r) => {
-      if (esApp && r.ok) { const copia = r.clone(); caches.open(VERSION).then((c) => c.put('./index.html', copia)); return r; }
-      if (esApp && !r.ok) return caches.match('./index.html').then((hit) => hit || r);
+      if (esApp && r.ok) { const copia = r.clone(); caches.open(VERSION).then((c) => c.put(pagina, copia)); return r; }
+      if (esApp && !r.ok) return caches.match(pagina).then((hit) => hit || r);
       return r;
     }).catch(guardada));
     return;
